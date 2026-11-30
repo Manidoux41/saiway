@@ -31,6 +31,32 @@ globalThis.fetch = async (input, options) => {
     const data = Object.fromEntries(ids.map(id => [id, id.includes("_receiptgone]") ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok" }]));
     return Response.json({ data });
   }
+  if (url.hostname === "photon.komoot.io" && url.pathname.startsWith("/api/")) {
+    const query = url.searchParams.get("q") || "Validation location";
+    return Response.json({
+      features: [{
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [103.86, 13.37] },
+        properties: { name: query, city: "Siem Reap", country: "Cambodia" }
+      }]
+    });
+  }
+  const routeMatch = url.hostname === "router.project-osrm.org"
+    ? url.pathname.match(/^\/route\/v1\/driving\/([^/]+)$/)
+    : null;
+  if (routeMatch) {
+    const coordinates = routeMatch[1].split(";").map(pair => pair.split(",").map(Number));
+    if (coordinates.length === 2 && coordinates.flat().every(Number.isFinite)) {
+      return Response.json({
+        code: "Ok",
+        routes: [{
+          distance: 5000,
+          duration: 600,
+          geometry: { coordinates }
+        }]
+      });
+    }
+  }
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("External network is disabled on the push validation server");
   return originalFetch(input, options);
 };

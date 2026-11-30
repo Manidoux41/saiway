@@ -19,6 +19,12 @@ async function request(path, method = 'GET', body, cookie) {
 }
 
 async function setup() {
+  const databaseUrl = process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('Base de validation absente.');
+  const database = new URL(databaseUrl);
+  if (!['localhost', '127.0.0.1'].includes(database.hostname) || !database.pathname.includes('validation')) {
+    throw new Error('Sécurité : tests bloqués, base locale de validation obligatoire.');
+  }
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL, connectionTimeoutMillis: 5000, query_timeout: 15000 }) });
   const prefix = `validation-${randomUUID()}`;
   const email = `${prefix}@example.invalid`;
