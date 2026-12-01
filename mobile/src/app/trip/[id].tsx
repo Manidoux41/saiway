@@ -127,6 +127,12 @@ export default function Trip() {
         <Text style={styles.heading}>{t("Suivi du trajet")}</Text>
         <RouteMap from={booking.routeDetails?.from} to={booking.routeDetails?.to} route={booking.routeDetails?.coordinates}
           waypoints={booking.routeDetails?.waypoints} driver={tracking.data?.location ?? undefined} history={driver ? undefined : tracking.data?.history} trace={trace.data?.segments} />
+        {booking.routeDetails?.waypoints?.map((waypoint, index) => <View key={`${index}-${waypoint.address}`}>
+          <Text style={styles.text}>{t("Étape")} {index + 1}: {waypoint.address}</Text>
+          {driver && <Button title={t("Naviguer vers l’étape {p0}", { p0: index + 1 })} secondary onPress={() => void operation.run(async () => {
+            await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${waypoint.point.latitude},${waypoint.point.longitude}`)}&travelmode=driving`);
+          })} />}
+        </View>)}
         {driver && booking.routeDetails && ['TRIP_STARTED', 'TRIP_COMPLETED'].includes(booking.status) && <>
           <Text style={styles.muted}>{t("Orange : itinéraire prévu · Bleu : points GPS enregistrés")}</Text>
           <Text style={styles.muted}>{t("Activez le GPS et gardez l’application au premier plan. Le réseau, la précision GPS ou les interruptions peuvent rendre le parcours incomplet.")}</Text>
@@ -171,7 +177,7 @@ export default function Trip() {
               <Button title={t("SMS au passager")} secondary onPress={() => void operation.run(async () => { await Linking.openURL(`sms:${digits}`); })} />
             </View>;
           })()}
-          <Button title={t("Ouvrir la navigation")} secondary onPress={() => void operation.run(async () => {
+          <Button title={t(booking.status === 'TRIP_STARTED' && booking.routeDetails?.waypoints?.length ? "Navigation directe (sans étapes)" : "Ouvrir la navigation")} secondary onPress={() => void operation.run(async () => {
             const routePoint = booking.routeDetails && (booking.status === 'TRIP_STARTED' ? booking.routeDetails.to : booking.routeDetails.from);
             const destination = routePoint ? `${routePoint.latitude},${routePoint.longitude}` : booking.status === 'TRIP_STARTED' ? booking.toAddress : booking.fromAddress;
             await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`);

@@ -5,6 +5,8 @@ export const translations = {
   'Type de trajet': ['Trip type', 'ប្រភេទដំណើរ'],
   'Circuit touristique': ['Tourist circuit', 'រង្វង់ដំណើរកម្សាន្ត'],
   'Étape': ['Stop', 'កន្លែងឈប់'],
+  'Naviguer vers l’étape {p0}': ['Navigate to stop {p0}', 'ណែនាំផ្លូវទៅកន្លែងឈប់ {p0}'],
+  'Navigation directe (sans étapes)': ['Direct navigation (without stops)', 'ការណែនាំផ្លូវផ្ទាល់ (គ្មានកន្លែងឈប់)'],
   'Supprimer l’étape': ['Remove stop', 'លុបកន្លែងឈប់'],
   'Ajouter une étape (10 maximum)': ['Add stop (maximum 10)', 'បន្ថែមកន្លែងឈប់ (អតិបរមា ១០)'],
   'Sélectionnez chaque lieu près de Siem Reap ou saisissez ses coordonnées GPS exactes.': ['Select each location near Siem Reap or enter its exact GPS coordinates.', 'ជ្រើសទីតាំងនីមួយៗជិតសៀមរាប ឬបញ្ចូលកូអរដោនេ GPS ពិតប្រាកដ។'],
