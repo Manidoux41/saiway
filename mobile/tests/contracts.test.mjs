@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { bookingResultSchema, bookingsSchema, guestRideSchema, locationAccessSchema, quoteSchema, walkupQuoteSchema } from '../src/lib/contracts.ts';
+import { bookingResultSchema, bookingsSchema, guestRideSchema, locationAccessSchema, parseCoordinateAddress, quoteSchema, walkupQuoteSchema } from '../src/lib/contracts.ts';
 
 const fare = {
   mode: 'CITY', distanceMeters: 1200, distanceSource: 'ROUTE', circuit: null,
@@ -25,6 +25,12 @@ test('customer booking -> driver transition -> confirmed receipt keep API respon
   assert.equal(collected.bookings[0].customer, null);
   assert.equal(collected.bookings[0].payments[0].status, 'PAID');
   assert.throws(() => bookingsSchema.parse({ bookings: [{ ...course, priceCents: '375' }] }));
+});
+test('mobile GPS addresses preserve coordinate points and reject invalid values', () => {
+  assert.deepEqual(parseCoordinateAddress('GPS: 13.3612345, 103.8567891'), { latitude: 13.3612345, longitude: 103.8567891 });
+  assert.deepEqual(parseCoordinateAddress('13.36, 103.85'), { latitude: 13.36, longitude: 103.85 });
+  assert.equal(parseCoordinateAddress('GPS: 91, 103.85'), null);
+  assert.equal(parseCoordinateAddress('Siem Reap hotel'), null);
 });
 test('autonomous outside-zone quotes preserve null price and signed token', () => {
   const result = walkupQuoteSchema.parse({

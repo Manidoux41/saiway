@@ -32,7 +32,15 @@ const details = z.object({
 });
 const guestName = z.string().trim().min(1).max(200).optional();
 const adminCreate = details.extend({ customerId: text, passengerName: guestName, driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000) });
-const customerCreate = details.extend({ passengerName: guestName, paymentMethod: z.enum(["ONLINE", "DRIVER"]).optional(), contactPhone: z.string().trim().max(30).regex(/^\+?[\d\s().-]*$/, "Invalid phone number").optional(), tourCircuit: circuitSchema.optional(), tourHours: z.number().min(1).max(48).optional() });
+const customerCreate = details.extend({
+  passengerName: guestName,
+  paymentMethod: z.enum(["ONLINE", "DRIVER"]).optional(),
+  contactPhone: z.string().trim().max(30).regex(/^\+?[\d\s().-]*$/, "Invalid phone number").optional(),
+  tourCircuit: circuitSchema.optional(),
+  tourHours: z.number().min(1).max(48).optional(),
+  fromPoint: locationPointSchema.optional(),
+  toPoint: locationPointSchema.optional(),
+});
 const adminEdit = details.partial().extend({ id: text, pickupAt: z.iso.datetime({ offset: true }).optional(), driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000).optional() });
 const adminConfirm = z.object({ id: text, status: z.literal("CONFIRMED") }).strict();
 const priceCorrection = z.object({ id: text, finalPriceCents: z.number().int().nonnegative().max(10000000), priceReason: z.string().trim().min(3).max(2000) }).strict();
@@ -62,12 +70,22 @@ function isAirportTrip(value: { fromAddress: string; toAddress: string; tripType
   }));
 }
 
-async function fare(value: { fromAddress: string; toAddress: string; tripType: TripType; tourCircuit?: z.infer<typeof circuitSchema>; tourHours?: number }) {
+async function fare(value: {
+  fromAddress: string;
+  toAddress: string;
+  tripType: TripType;
+  tourCircuit?: z.infer<typeof circuitSchema>;
+  tourHours?: number;
+  fromPoint?: z.infer<typeof locationPointSchema>;
+  toPoint?: z.infer<typeof locationPointSchema>;
+}) {
   const { policy, tariffId } = await activeFarePolicy();
   if (value.tripType === "TOURIST_TOUR" && value.tourCircuit === "REMOTE" && policy.remoteCircuitCents === null) throw new BookingError("Remote circuit price must be configured by an administrator", 422);
   const mode = value.tripType === "TOURIST_TOUR" ? "TOUR" : isAirportTrip(value) ? "AIRPORT" : "CITY";
   const bookedHours = value.tourHours ?? policy.tourIncludedHours;
-  const route = mode === "CITY" ? await roadRoute(value.fromAddress, value.toAddress) : null;
+  const route = mode === "CITY"
+    ? await roadRoute(value.fromAddress, value.toAddress, value.fromPoint, value.toPoint)
+    : null;
   const snapshot: FareDetails = {
     mode, policy, tariffId, supplements: mode === "CITY" ? fareSupplements(policy, undefined, new Date()) : [], distanceMeters: route?.distanceMeters ?? null,
     distanceSource: mode === "CITY" ? "ROUTE" : "PACKAGE", circuit: mode === "TOUR" ? value.tourCircuit ?? "SMALL" : null,
@@ -83,11 +101,36 @@ export async function bookingQuote(request: Request) {
     const professional = await prisma.professionalProfile.findUnique({ where: { userId: account.id }, select: { status: true } });
     if (professional && professional.status !== "APPROVED") return Response.json({ error: "PRO_APPROVAL_REQUIRED" }, { status: 403 });
     const url = new URL(request.url);
-    const selection = customerCreate.pick({ fromAddress: true, toAddress: true, direction: true, tripType: true, tourCircuit: true, tourHours: true }).safeParse({
-      direction: url.searchParams.get("direction"), tripType: url.searchParams.get("tripType"),
-      fromAddress: url.searchParams.get("fromAddress"), toAddress: url.searchParams.get("toAddress"),
+    let fromPoint: unknown;
+    let toPoint: unknown;
+
+    try {
+      const fromPointParam = url.searchParams.get("fromPoint");
+      const toPointParam = url.searchParams.get("toPoint");
+      fromPoint = fromPointParam === null ? undefined : JSON.parse(fromPointParam);
+      toPoint = toPointParam === null ? undefined : JSON.parse(toPointParam);
+    } catch {
+      return Response.json({ error: "Invalid location coordinates" }, { status: 400 });
+    }
+
+    const selection = customerCreate.pick({
+      fromAddress: true,
+      toAddress: true,
+      direction: true,
+      tripType: true,
+      tourCircuit: true,
+      tourHours: true,
+      fromPoint: true,
+      toPoint: true,
+    }).safeParse({
+      direction: url.searchParams.get("direction"),
+      tripType: url.searchParams.get("tripType"),
+      fromAddress: url.searchParams.get("fromAddress"),
+      toAddress: url.searchParams.get("toAddress"),
       tourCircuit: url.searchParams.get("tourCircuit") ?? undefined,
       tourHours: url.searchParams.has("tourHours") ? Number(url.searchParams.get("tourHours")) : undefined,
+      fromPoint,
+      toPoint,
     });
     if (!selection.success) return Response.json({ error: "Invalid route" }, { status: 400 });
     return Response.json(await fare(selection.data), { headers: { "Cache-Control": "no-store" } });
@@ -233,13 +276,14 @@ export async function bookingRequest(request: Request, role: SessionRole) {
       const parsed = role === "ADMIN" ? adminCreate.strict().safeParse(body) : customerCreate.strict().safeParse(body);
       if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
       const value = parsed.data;
+      const customerData = role === "ADMIN" ? null : customerCreate.parse(value);
       const admin = role === "ADMIN" ? adminCreate.parse(body) : null;
       if (!admin) {
         const professional = await prisma.professionalProfile.findUnique({ where: { userId: account.id }, select: { status: true } });
         if (professional && professional.status !== "APPROVED") throw new BookingError("PRO_APPROVAL_REQUIRED", 403);
         if (professional && !customerCreate.parse(value).passengerName) throw new BookingError("PRO_PASSENGER_REQUIRED");
       }
-      const quote = admin ? { priceCents: admin.priceCents, currency: "USD" } : await fare(customerCreate.parse(value));
+      const quote = admin ? { priceCents: admin.priceCents, currency: "USD" } : await fare(customerData!);
       if (admin && isAirportTrip(admin) && admin.priceCents > 3000) throw new BookingError("Airport transfers cannot exceed USD 30");
       if (!admin && quote.currency === "USD" && value.tripType === "TOURIST_TOUR" && customerCreate.parse(value).paymentMethod === "ONLINE") throw new BookingError("Tour supplements are settled with the driver; select pay at driver");
       const booking = await dispatchTransaction(async (tx) => {
@@ -253,7 +297,12 @@ export async function bookingRequest(request: Request, role: SessionRole) {
         await assignment(tx, admin?.driverId, admin?.vehicleId, value.passengers);
         const status: BookingStatus = admin?.driverId ? "DRIVER_ASSIGNED" : "PENDING_PAYMENT";
         let created = await tx.booking.create({
-          data: { ...details.parse(value), ...(admin ? {} : (({ paymentMethod, contactPhone }) => ({ paymentMethod, contactPhone: contactPhone || null }))(customerCreate.parse(value))), passengerName: passengerName ?? null,
+          data: { ...details.parse(value), ...(customerData ? {
+            paymentMethod: customerData.paymentMethod,
+            contactPhone: customerData.contactPhone || null,
+            ...(customerData.fromPoint ? { fromPoint: customerData.fromPoint } : {}),
+            ...(customerData.toPoint ? { toPoint: customerData.toPoint } : {}),
+          } : {}), passengerName: passengerName ?? null,
             professionalCompany: professional?.companyName ?? null, professionalPhone: professional?.contactPhone ?? null,
             customerId, originType: professional ? "PROFESSIONAL" : admin ? "ADMIN" : "CUSTOMER", estimatedPriceCents: quote.priceCents, reference: `SW-${randomUUID().toUpperCase()}`, pickupAt: new Date(value.pickupAt), ...quote, driverId: admin?.driverId, vehicleId: admin?.vehicleId, status, statusHistory: { create: { status, note: "Booking created; payment is tracked separately" } } },
           include: bookingInclude,

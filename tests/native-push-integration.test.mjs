@@ -12,7 +12,7 @@ async function waitFor(check) {
 }
 test('native devices reuse booking events and persist tickets, retries, revocation and logout', async () => {
   const database = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-  assert.ok(['127.0.0.1', 'localhost'].includes(database.hostname) && database.pathname.includes('validation') && process.env.PUSH_VALIDATION_LOG, 'Only use an isolated local database and mocked push transport');
+  assert.ok(['127.0.0.1', 'localhost'].includes(database.hostname) && database.pathname === '/saiway_test' && process.env.PUSH_VALIDATION_LOG, 'Only use the isolated local saiway_test database and mocked push transport');
   const ctx = await setup();
   try {
     const customer = await createAccount(ctx, 'CUSTOMER');

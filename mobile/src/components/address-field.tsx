@@ -7,7 +7,7 @@ import { Button, Field, Notice } from './native-ui';
 import RouteMap from './route-map';
 
 export function coordinateAddress(point: Point) {
-  return `GPS: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`;
+  return `GPS: ${point.latitude.toFixed(7)}, ${point.longitude.toFixed(7)}`;
 }
 export function AddressField({ label, value, onChange, places = [], disabled = false }: {
   label: string; value: string; onChange: (value: string) => void; places?: string[]; disabled?: boolean;

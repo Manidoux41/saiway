@@ -36,10 +36,19 @@ function GpsSessionProvider({ children }: PropsWithChildren) {
     return () => listener.remove();
   }, []);
 
+  useEffect(() => {
+    if (enabled && access.data && !access.data.enabled) setEnabled(false);
+  }, [enabled, access.data?.enabled]);
+
   const send = useCallback(async (position: Location.LocationObject, signal?: AbortSignal) => {
     const { latitude, longitude, accuracy, heading } = position.coords;
     if (Date.now() - position.timestamp > 15000) throw new Error(t("Position GPS trop ancienne. Reessayez en exterieur."));
-    const result = await client().request('/api/driver/location', acceptedSchema, {
+    const bookingId = access.data?.booking?.id;
+    const tracking = access.data?.booking?.status && ['DRIVER_EN_ROUTE', 'DRIVER_ARRIVED', 'TRIP_STARTED'].includes(access.data.booking.status);
+    const endpoint = tracking && bookingId
+      ? `/api/driver/bookings/${encodeURIComponent(bookingId)}/location`
+      : '/api/driver/location';
+    const result = await client().request(endpoint, acceptedSchema, {
       method: 'PUT', signal, body: { latitude, longitude, accuracy,
         heading: heading !== null && heading >= 0 && heading < 360 ? heading : null,
         capturedAt: new Date(position.timestamp).toISOString() },
@@ -47,7 +56,7 @@ function GpsSessionProvider({ children }: PropsWithChildren) {
     if (result.accepted) { setLastSent(result.recordedAt ?? new Date().toISOString()); setPoint({ latitude, longitude }); }
     setError('');
     return { latitude, longitude };
-  }, [t]);
+  }, [access.data?.booking?.id, access.data?.booking?.status, t]);
 
   useEffect(() => {
     if (!enabled || !foreground || !access.data?.enabled || user?.role !== 'driver') return;

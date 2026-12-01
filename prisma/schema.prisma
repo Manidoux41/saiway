@@ -558,6 +558,8 @@ model Booking {
   originType     String          @default("CUSTOMER")
   startRequestId String?         @unique
   routeDetails   Json?
+  fromPoint   Json?
+  toPoint   Json?
   estimatedPriceCents Int?
   pricingStatus  String          @default("AUTOMATIC")
   startedAt      DateTime?

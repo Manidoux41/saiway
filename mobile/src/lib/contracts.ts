@@ -8,6 +8,15 @@ export type User = z.infer<typeof userSchema>;
 export const authSchema = z.object({ user: userSchema });
 export const pointSchema = z.object({ latitude: z.number(), longitude: z.number() });
 export type Point = z.infer<typeof pointSchema>;
+export function parseCoordinateAddress(value: string): Point | null {
+  const match = value.trim().match(/^(?:GPS:\s*)?([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/i);
+  if (!match) return null;
+  const point = { latitude: Number(match[1]), longitude: Number(match[2]) };
+  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+    && Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180
+    ? point
+    : null;
+}
 export const routeSchema = z.object({
   from: pointSchema, to: pointSchema, distanceMeters: z.number(), durationSeconds: z.number(),
   coordinates: z.array(z.tuple([z.number(), z.number()])),
@@ -20,6 +29,8 @@ export const fareSchema = z.object({
 }).passthrough();
 export const bookingSchema = z.object({
   id: z.string(), reference: z.string(), fromAddress: z.string(), toAddress: z.string(),
+  fromPoint: pointSchema.nullable().optional(),
+  toPoint: pointSchema.nullable().optional(),
   pickupAt: z.string(), passengers: z.number(), luggageCount: z.number(),
   direction: z.string(), tripType: z.string(), priceCents: z.number(), currency: z.string(), status: z.string(),
   driverId: z.string().nullable(), vehicleId: z.string().nullable(),
@@ -72,7 +83,12 @@ export const professionalSchema = z.object({
     contactName: z.string(), contactPhone: z.string(), status: z.string(),
   }).nullable(),
 });
-export const quoteSchema = z.object({ priceCents: z.number(), currency: z.string(), fareDetails: fareSchema });
+export const quoteSchema = z.object({
+  priceCents: z.number(),
+  currency: z.string(),
+  fareDetails: fareSchema,
+  routeDetails: routeSchema.nullable().optional(),
+});
 export const walkupQuoteSchema = z.object({
   token: z.string(), priceCents: z.number().nullable(), expiresAt: z.number(),
   route: routeSchema, fareDetails: fareSchema,

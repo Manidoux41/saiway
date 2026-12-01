@@ -6,7 +6,10 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 nextEnv.loadEnvConfig(fileURLToPath(new URL('../', import.meta.url)));
-const base = process.env.VALIDATION_URL || 'http://localhost:3000';
+const base = process.env.VALIDATION_URL;
+if (!base || !['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(base).hostname)) {
+  throw new Error('Sécurité : VALIDATION_URL locale obligatoire, tests bloqués.');
+}
 
 async function request(path, method = 'GET', body, cookie) {
   const response = await fetch(`${base}${path}`, {
@@ -22,8 +25,8 @@ async function setup() {
   const databaseUrl = process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('Base de validation absente.');
   const database = new URL(databaseUrl);
-  if (!['localhost', '127.0.0.1'].includes(database.hostname) || !database.pathname.includes('validation')) {
-    throw new Error('Sécurité : tests bloqués, base locale de validation obligatoire.');
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(database.hostname) || database.pathname !== '/saiway_test') {
+    throw new Error('Sécurité : tests bloqués, base locale saiway_test obligatoire.');
   }
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL, connectionTimeoutMillis: 5000, query_timeout: 15000 }) });
   const prefix = `validation-${randomUUID()}`;

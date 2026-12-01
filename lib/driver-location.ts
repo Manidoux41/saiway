@@ -80,7 +80,7 @@ export async function shareDriverLocation(request: Request) {
       const location = await tx.driverLocation.create({
         data: {
           driverId: driver.id,
-          bookingId: booking?.id ?? null,
+          bookingId: booking && trackingStatuses.includes(booking.status) ? booking.id : null,
           latitude: parsed.data.latitude,
           longitude: parsed.data.longitude,
           accuracy: parsed.data.accuracy ?? null,

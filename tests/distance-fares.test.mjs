@@ -2,7 +2,16 @@ import { test } from 'node:test';
 import { assert, request, setup, createAccount, base } from './helpers.mjs';
 import { defaultFarePolicy, farePolicyKey } from '../lib/fare-policy.ts';
 
-const trip = { fromAddress: 'GPS: 13.36, 103.85', toAddress: 'GPS: 13.37, 103.86', direction: 'AIRPORT_TO_CITY', tripType: 'CITY_TRANSFER', pickupAt: new Date(Date.now() + 86400000).toISOString(), passengers: 1 };
+const trip = {
+  fromAddress: 'GPS: 13.36, 103.85',
+  toAddress: 'GPS: 13.37, 103.86',
+  fromPoint: { latitude: 13.36, longitude: 103.85 },
+  toPoint: { latitude: 13.37, longitude: 103.86 },
+  direction: 'AIRPORT_TO_CITY',
+  tripType: 'CITY_TRANSFER',
+  pickupAt: new Date(Date.now() + 86400000).toISOString(),
+  passengers: 1,
+};
 
 test('server-calculated city and tour quotes persist, policy changes preserve snapshots and roles cannot forge fares', async () => {
   const ctx = await setup();
@@ -10,7 +19,14 @@ test('server-calculated city and tour quotes persist, policy changes preserve sn
   try {
     assert.equal((await fetch(`${base}/admin`, { headers: { Cookie: ctx.cookie } })).status, 200);
     const customer = await createAccount(ctx, 'CUSTOMER');
-    const quotePath = '/api/bookings/quote?' + new URLSearchParams({ fromAddress: trip.fromAddress, toAddress: trip.toAddress, direction: trip.direction, tripType: trip.tripType });
+    const quotePath = '/api/bookings/quote?' + new URLSearchParams({
+      fromAddress: trip.fromAddress,
+      toAddress: trip.toAddress,
+      fromPoint: JSON.stringify(trip.fromPoint),
+      toPoint: JSON.stringify(trip.toPoint),
+      direction: trip.direction,
+      tripType: trip.tripType,
+    });
     assert.equal((await request(quotePath)).status, 403);
     const quote = await request(quotePath, 'GET', undefined, customer.cookie);
     assert.equal(quote.status, 200);
@@ -19,6 +35,9 @@ test('server-calculated city and tour quotes persist, policy changes preserve sn
     assert.equal(created.status, 201);
     assert.equal(created.data.booking.priceCents, 375);
     assert.equal(created.data.booking.fareDetails.distanceMeters, 5000);
+    const storedCoordinates = await ctx.prisma.booking.findUniqueOrThrow({ where: { id: created.data.booking.id }, select: { fromPoint: true, toPoint: true } });
+    assert.deepEqual(storedCoordinates.fromPoint, trip.fromPoint);
+    assert.deepEqual(storedCoordinates.toPoint, trip.toPoint);
     for (const forged of [{ priceCents: 1 }, { distanceMeters: 1 }, { fareDetails: { policy: { cityCentsPerKm: 1 } } }]) {
       assert.equal((await request('/api/bookings', 'POST', { ...trip, ...forged }, customer.cookie)).status, 400);
     }
@@ -55,7 +74,8 @@ test('driver walk-up trips use their own GPS, reject overlap and finalize with e
     const profile = await ctx.prisma.driverProfile.findUniqueOrThrow({ where: { userId: driver.id } });
     const vehicle = await ctx.prisma.vehicle.create({ data: { name: ctx.prefix, plate: ctx.prefix, seats: 4 } });
     await ctx.prisma.driverLocation.create({ data: { driverId: profile.id, latitude: 13.36, longitude: 103.85, accuracy: 5 } });
-    const { pickupAt, ...details } = trip; void pickupAt;
+    const { pickupAt, fromPoint, toPoint, ...details } = trip;
+    void pickupAt; void fromPoint; void toPoint;
     const body = { ...details, customerEmail: customer.email, vehicleId: vehicle.id };
     assert.equal((await request('/api/driver/bookings', 'POST', body, customer.cookie)).status, 403);
     const started = await request('/api/driver/bookings', 'POST', body, driver.cookie);

@@ -39,6 +39,40 @@ test('meter sums actual GPS segments and rejects gaps, stale tails, poor accurac
   assert.equal(measuredDistance([point(0, 103.85), point(90, 103.851)], start, new Date(start.getTime() + 90000)).complete, false);
   assert.equal(measuredDistance([point(0, 103.85), point(15, 103.851, 100)], start, end).complete, false);
   assert.equal(measuredDistance([point(0, 103.85), point(15, 104.5)], start, end).complete, false);
+
+  const poorAccuracyTrace = measuredDistance([
+    point(0, 103.85),
+    point(15, 104.5, 100),
+    point(30, 103.851),
+  ], start, end);
+  assert.equal(poorAccuracyTrace.complete, false);
+  assert.equal(poorAccuracyTrace.meters, 0);
+
+  const pointBeforeTrip = measuredDistance([
+    point(-300, 104.5),
+    point(0, 103.85),
+    point(15, 103.851),
+  ], start, end);
+  assert.equal(pointBeforeTrip.complete, false);
+  assert.ok(pointBeforeTrip.meters > 100 && pointBeforeTrip.meters < 120);
+
+  const pointAfterTrip = measuredDistance([
+    point(0, 103.85),
+    point(15, 103.851),
+    point(300, 104.5),
+  ], start, end);
+  assert.equal(pointAfterTrip.complete, false);
+  assert.ok(pointAfterTrip.meters > 100 && pointAfterTrip.meters < 120);
+
+  const rejectedJumpTrace = measuredDistance([
+    point(0, 103.85),
+    point(15, 104.5),
+    point(30, 103.851),
+    point(45, 103.852),
+  ], start, new Date(start.getTime() + 45000));
+  assert.equal(rejectedJumpTrace.complete, false);
+  assert.ok(rejectedJumpTrace.meters > 100 && rejectedJumpTrace.meters < 120);
+
   assert.equal(measuredDistance(points, start, new Date(start.getTime() + 120000)).complete, false);
   assert.equal(measuredDistance([], start, end).complete, false);
   const stationary = [point(0, 103.85, 10), point(15, 103.85008, 10), point(30, 103.84992, 10)];

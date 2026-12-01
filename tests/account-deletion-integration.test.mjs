@@ -3,7 +3,7 @@ import { assert, request, setup, createAccount } from './helpers.mjs';
 
 test('verified deletion requests persist, are private and can be acknowledged by administrators', async () => {
   const database = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-  assert.ok(['127.0.0.1', 'localhost'].includes(database.hostname) && database.pathname.includes('validation'), 'Use an isolated local validation database');
+  assert.ok(['127.0.0.1', 'localhost'].includes(database.hostname) && database.pathname === '/saiway_test', 'Use the isolated local saiway_test database');
   const ctx = await setup();
   try {
     const customer = await createAccount(ctx, 'CUSTOMER');

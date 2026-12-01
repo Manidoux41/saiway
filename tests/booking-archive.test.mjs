@@ -3,7 +3,7 @@ import { assert, base, createAccount, request, setup } from "./helpers.mjs";
 
 test("administrators archive and restore trips without deleting history or financial records", async () => {
   const url = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname), "Use an isolated local database");
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname) && url.pathname === "/saiway_test", "Use the isolated local saiway_test database");
   assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
   const ctx = await setup();
   try {

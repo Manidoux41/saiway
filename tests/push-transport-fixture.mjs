@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import webpush from "web-push";
 const database = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-if (!["localhost", "127.0.0.1"].includes(database.hostname) || !database.pathname.includes("validation") || !process.env.PUSH_VALIDATION_LOG) {
-  throw new Error("Push transport fixture requires an isolated local validation database and log");
+if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(database.hostname) || database.pathname !== "/saiway_test" || !process.env.PUSH_VALIDATION_LOG) {
+  throw new Error("Push transport fixture requires the isolated local saiway_test database and a log file");
 }
 const attempts = new Map();
 webpush.sendNotification = async (subscription, payload, options) => {

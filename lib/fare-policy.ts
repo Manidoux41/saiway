@@ -111,25 +111,66 @@ export function distanceBetween(a: { latitude: number; longitude: number }, b: {
 
 export function measuredDistance(points: { latitude: number; longitude: number; accuracy: number | null; recordedAt: Date }[], startedAt: Date, endedAt: Date) {
   let meters = 0;
-  let anchor = points[0];
-  let complete = points.length >= 2;
-  if (points.length) {
-    complete &&= points[0].recordedAt.getTime() - startedAt.getTime() <= 60000
-      && endedAt.getTime() - points[points.length - 1].recordedAt.getTime() <= 60000;
-  }
-  for (let i = 0; i < points.length; i++) {
-    const point = points[i];
-    if (point.accuracy === null || point.accuracy > 50) complete = false;
-    if (!i) continue;
-    const previous = points[i - 1];
+  let anchor: typeof points[number] | null = null;
+  let previous: typeof points[number] | null = null;
+  let complete = points.length >= 2
+    && Number.isFinite(startedAt.getTime())
+    && Number.isFinite(endedAt.getTime())
+    && endedAt.getTime() >= startedAt.getTime();
+
+  const firstAt = points[0]?.recordedAt instanceof Date ? points[0].recordedAt.getTime() : NaN;
+  const lastAt = points.at(-1)?.recordedAt instanceof Date ? points.at(-1)!.recordedAt.getTime() : NaN;
+  complete &&= Number.isFinite(firstAt) && Number.isFinite(lastAt)
+    && firstAt >= startedAt.getTime() - 60000
+    && firstAt <= startedAt.getTime() + 60000
+    && lastAt >= endedAt.getTime() - 60000
+    && lastAt <= endedAt.getTime() + 60000;
+
+  for (const point of points) {
+    const valid = Number.isFinite(point.latitude) && point.latitude >= -90 && point.latitude <= 90
+      && Number.isFinite(point.longitude) && point.longitude >= -180 && point.longitude <= 180
+      && point.accuracy !== null && Number.isFinite(point.accuracy) && point.accuracy >= 0 && point.accuracy <= 50
+      && point.recordedAt instanceof Date && Number.isFinite(point.recordedAt.getTime())
+      && point.recordedAt.getTime() >= startedAt.getTime() - 60000
+      && point.recordedAt.getTime() <= endedAt.getTime() + 60000;
+
+    if (!valid) {
+      complete = false;
+      anchor = null;
+      previous = null;
+      continue;
+    }
+
+    if (!previous || !anchor) {
+      anchor = point;
+      previous = point;
+      continue;
+    }
+
     const seconds = (point.recordedAt.getTime() - previous.recordedAt.getTime()) / 1000;
+    if (seconds <= 0 || seconds > 60) {
+      complete = false;
+      anchor = point;
+      previous = point;
+      continue;
+    }
+
     const segment = distanceBetween(previous, point);
-    if (seconds <= 0 || seconds > 60 || segment / seconds > 160 / 3.6) { complete = false; continue; }
+    if (segment / seconds > 160 / 3.6) {
+      complete = false;
+      // The current point may be the GPS outlier: do not use it as an anchor.
+      anchor = null;
+      previous = null;
+      continue;
+    }
+
     const displacement = distanceBetween(anchor, point);
     if (displacement >= Math.max(5, (anchor.accuracy ?? 50) + (point.accuracy ?? 50))) {
       meters += displacement;
       anchor = point;
     }
+    previous = point;
   }
+
   return { meters, complete };
 }
