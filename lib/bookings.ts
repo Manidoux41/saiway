@@ -16,6 +16,7 @@ import { schedulePushDelivery } from "@/lib/push-delivery";
 import { assertDispatchSlot, automaticDriver, DispatchError, dispatchTransaction } from "@/lib/driver-dispatch";
 import { inServiceStatuses, plannedDispatchEnd } from "@/lib/dispatch-policy";
 import { guestMeterFare } from "@/lib/guest-meter";
+import { searchPlaces } from "@/lib/place-search";
 
 const text = z.string().trim().min(1).max(500);
 const address = text.refine((value) => !/^GPS:/i.test(value) || parseCoordinateAddress(value) !== null, "Invalid GPS coordinates");
@@ -162,6 +163,12 @@ export async function bookingRequest(request: Request, role: SessionRole) {
     if (!account) return Response.json({ error: `${role} access required` }, { status: 403 });
     const scope: Prisma.BookingWhereInput = role === "ADMIN" ? {} : role === "CUSTOMER" ? { customerId: account.id } : { driver: { userId: account.id } };
     if (request.method === "GET") {
+      const placeQuery = new URL(request.url).searchParams.get("placeQuery");
+      if (role === "DRIVER" && placeQuery !== null) {
+        const query = z.string().trim().min(2).max(200).parse(placeQuery);
+        const places = await searchPlaces(query, AbortSignal.timeout(8000), true);
+        return Response.json({ places }, { headers: { "Cache-Control": "no-store" } });
+      }
       const meterId = new URL(request.url).searchParams.get("meter");
       if (role === "DRIVER" && meterId) {
         const trip = await prisma.booking.findFirst({ where: { ...scope, id: meterId, status: "TRIP_STARTED", originType: "GUEST" } });
@@ -249,11 +256,11 @@ export async function bookingRequest(request: Request, role: SessionRole) {
           const latest = await tx.driverLocation.findFirst({ where: { driverId: driver.id }, orderBy: { recordedAt: "desc" } });
           const startedAt = new Date();
           const snapshot: FareDetails = { ...quote.fareDetails, initialPriceCents: priceCents, negotiatedPriceCents: outside ? priceCents : null, startedAt: startedAt.toISOString() };
-          const tripData = { fromAddress: quote.selection.fromAddress, toAddress: quote.selection.toAddress, vehicleId: vehicle.id, passengers: passenger.passengers, passengerName: passenger.passengerName || null, contactPhone: passenger.contactPhone || null,
+          const tripData = { fromAddress: quote.selection.fromAddress, toAddress: quote.selection.toAddress, fromPoint: quote.route.from, toPoint: quote.route.to, vehicleId: vehicle.id, passengers: passenger.passengers, passengerName: passenger.passengerName || null, contactPhone: passenger.contactPhone || null,
               professionalCompany: customer?.professional?.companyName ?? null, professionalPhone: customer?.professional?.contactPhone ?? null,
-              direction: airportEndpoint(quote.selection.toAddress, quote.route.to) ? "CITY_TO_AIRPORT" : "AIRPORT_TO_CITY", tripType: snapshot.mode === "AIRPORT" ? "AIRPORT_TRANSFER" : "CITY_TRANSFER",
+              direction: airportEndpoint(quote.selection.toAddress, quote.route.to) ? "CITY_TO_AIRPORT" : "AIRPORT_TO_CITY", tripType: quote.selection.tripType ?? (snapshot.mode === "AIRPORT" ? "AIRPORT_TRANSFER" : "CITY_TRANSFER"),
               priceCents, currency: "USD", fareDetails: snapshot, metered: snapshot.mode === "CITY", routeDetails: quote.route, estimatedPriceCents: priceCents, pricingStatus: outside ? "DRIVER_AGREED" : "AUTOMATIC",
-              originType: guest ? "GUEST" : "DRIVER", startRequestId: quote.requestId, startedAt, dispatchEndsAt: plannedDispatchEnd({ pickupAt: startedAt, tripType: snapshot.mode === "AIRPORT" ? "AIRPORT_TRANSFER" : "CITY_TRANSFER", fareDetails: snapshot, routeDetails: quote.route }), customerId: customer?.id, driverId: driver.id, pickupAt: guest?.pickupAt ?? startedAt, paymentMethod: "DRIVER", status: "TRIP_STARTED",
+              originType: guest ? "GUEST" : "DRIVER", startRequestId: quote.requestId, startedAt, dispatchEndsAt: plannedDispatchEnd({ pickupAt: startedAt, tripType: quote.selection.tripType ?? (snapshot.mode === "AIRPORT" ? "AIRPORT_TRANSFER" : "CITY_TRANSFER"), fareDetails: snapshot, routeDetails: quote.route }), customerId: customer?.id, driverId: driver.id, pickupAt: guest?.pickupAt ?? startedAt, paymentMethod: "DRIVER", status: "TRIP_STARTED",
               statusHistory: { create: { status: "TRIP_STARTED", note: outside && start.success ? `DRIVER_AGREED: ${start.data.priceReason}` : guest ? "Guest destination and fare confirmed with passenger before departure" : "Driver started autonomous trip; estimate retained" } } } satisfies Prisma.BookingUncheckedUpdateInput;
           const booking = guest
             ? await tx.booking.update({ where: { id: guest.id, updatedAt: guest.updatedAt }, data: tripData, include: bookingInclude })

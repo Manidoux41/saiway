@@ -39,6 +39,7 @@ const statusKeys = {
   DRIVER_ASSIGNED: "courses.assigned", DRIVER_ACCEPTED: "courses.accepted", DRIVER_EN_ROUTE: "courses.enRoute", DRIVER_ARRIVED: "courses.arrived", TRIP_STARTED: "courses.started", TRIP_COMPLETED: "courses.completed", CANCELLED: "courses.cancelled", NO_SHOW: "driver.noShow", REFUNDED: "driver.refunded",
 } as const;
 const steps = ["DRIVER_ASSIGNED", "DRIVER_ACCEPTED", "DRIVER_EN_ROUTE", "DRIVER_ARRIVED", "TRIP_STARTED", "TRIP_COMPLETED"] as const;
+const traceSchema = z.object({ segments: z.array(z.array(z.object({ latitude: z.number(), longitude: z.number() }))), truncated: z.boolean() });
 
 export function DriverDashboard() {
   const { user } = useAuth();
@@ -99,6 +100,30 @@ export function DriverDashboard() {
   const summary = driverSummary(source, now);
   const visible = filterDriverCourses(source, tab, query, now).filter((course) => !status || course.status === status);
   const selected = visible.find((course) => course.id === selectedId) ?? visible[0];
+  const traceId = !demo && selected?.routeDetails && ["TRIP_STARTED", "TRIP_COMPLETED"].includes(selected.status) ? selected.id : null;
+  const traceStatus = selected?.status;
+  const [trace, setTrace] = useState<{ id: string; data: z.infer<typeof traceSchema> | null; error: boolean } | null>(null);
+  useEffect(() => {
+    if (!traceId) return;
+    const controller = new AbortController();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const response = await fetch(`/api/bookings/${encodeURIComponent(traceId!)}/location?trace=trip`, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Trace unavailable");
+        const data = traceSchema.parse(await response.json());
+        if (!controller.signal.aborted) setTrace({ id: traceId!, data, error: false });
+      } catch {
+        if (!controller.signal.aborted) setTrace({ id: traceId!, data: null, error: true });
+      } finally { loading = false; }
+    }
+    void load();
+    const timer = traceStatus === "TRIP_STARTED" ? window.setInterval(() => void load(), 10000) : undefined;
+    return () => { controller.abort(); if (timer) window.clearInterval(timer); };
+  }, [traceId, traceStatus]);
+  const currentTrace = trace?.id === traceId ? trace : null;
   const receipt = selected?.payments?.find((item) => item.status === "PAID");
   const phone = selected && !demo ? customerContact(selected) : null;
   const links = phone && selected ? contactLinks(phone, t("contact.smsBody").replace("{name}", (selected.passengerName || selected.customer.name).split(" ")[0]).replace("{reference}", selected.reference)) : null;
@@ -292,7 +317,14 @@ export function DriverDashboard() {
           <ProfessionalBookingDetails course={selected} />
           {!demo && selected.fareDetails?.guestMeter && <GuestMeter key={`${selected.id}-${selected.status}-${selected.priceCents}`} course={selected} disabled={pending || loading} onPending={setPending} onSaved={(booking) => { setCourses((current) => current.map((item) => item.id === booking.id ? booking : item)); setMessage(t("driver.updated")); }} />}
           <div className={styles.sectionTitle}><h2>{t("driver.map")}</h2><a href={navigationUrl(selected)} target="_blank" rel="noopener noreferrer" className={styles.navigationLink}><Navigation size={16} />{t("driver.navigate")}<ExternalLink size={13} /></a></div>
-          <div className={styles.mapFrame}>{selected.routeDetails ? <SavedRouteMap route={selected.routeDetails} position={selected.status === "TRIP_STARTED" ? currentPoint : null} vehicle={selected.vehicle} /> : <TripMap key={`${selected.id}-${selected.fromAddress}-${selected.toAddress}-${language}`} course={selected} demo={demo} />}</div>
+          <div className={styles.mapFrame}>{selected.routeDetails ? <SavedRouteMap route={selected.routeDetails} position={selected.status === "TRIP_STARTED" && selected.id === liveTrip?.id ? currentPoint : null} vehicle={selected.vehicle} trace={currentTrace?.data?.segments} /> : <TripMap key={`${selected.id}-${selected.fromAddress}-${selected.toAddress}-${language}`} course={selected} demo={demo} />}</div>
+          {traceId && <div className="p-3 text-sm" role="status">
+            <p>{t("driver.traceLegend")}</p>
+            <p>{t("driver.traceWarning")}</p>
+            {currentTrace?.error && <p role="alert">{t("driver.traceError")}</p>}
+            {currentTrace?.data?.truncated && <p role="alert">{t("driver.traceTruncated")}</p>}
+            {currentTrace?.data && currentTrace.data.segments.length === 0 && <p>{t("driver.traceEmpty")}</p>}
+          </div>}
           {selected.routeDetails && <p className="p-3 text-sm">{(selected.routeDetails.distanceMeters / 1000).toFixed(2)} km · {Math.ceil(selected.routeDetails.durationSeconds / 60)} min</p>}
           {selected.startedAt && <p className="p-3 text-sm">{t("auto.started")}: {formatDate(selected.startedAt, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>}
           {selected.completedAt && <p className="p-3 text-sm">{t("auto.completed")}: {formatDate(selected.completedAt, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {t("auto.actual")}: {Math.ceil((selected.actualDurationSeconds ?? 0) / 60)} min</p>}

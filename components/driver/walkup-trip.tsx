@@ -27,6 +27,11 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
   const [open, setOpen] = useState(Boolean(guest));
   const [vehicles, setVehicles] = useState<{ id: string; name: string; plate: string }[]>([]);
   const [vehicleId, setVehicleId] = useState(guest?.vehicleId ?? "");
+  const [tripType, setTripType] = useState("");
+  const [tourCircuit, setTourCircuit] = useState("SMALL");
+  const [tourHours, setTourHours] = useState("8");
+  const [waypoints, setWaypoints] = useState<{ id: number; address: string; point?: LocationPoint }[]>([]);
+  const nextWaypointId = useRef(0);
   const [from, setFrom] = useState(guest?.fromAddress ?? "");
   const [to, setTo] = useState("");
   const [fromPoint, setFromPoint] = useState<LocationPoint | undefined>(guest ? parseCoordinateAddress(guest.fromAddress) ?? undefined : undefined);
@@ -39,7 +44,12 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
   const [revision, setRevision] = useState(0);
   const manualDeparture = useRef(false);
   const initialized = useRef(false);
-  const selection = JSON.stringify({ fromAddress: from, toAddress: to, fromPoint, toPoint, vehicleId });
+  const selectedWaypoints = waypoints.map(({ address, point }) => ({ address, point }));
+  const selection = JSON.stringify({ fromAddress: from, toAddress: to, fromPoint: fromPoint ?? parseCoordinateAddress(from) ?? undefined, toPoint: toPoint ?? parseCoordinateAddress(to) ?? undefined, vehicleId, tripType,
+    ...(tripType === "TOURIST_TOUR" ? { tourCircuit, tourHours: Number(tourHours), waypoints: selectedWaypoints } : {}) });
+  const ready = Boolean(tripType && from.trim() && to.trim() && vehicleId
+    && (fromPoint || parseCoordinateAddress(from)) && (toPoint || parseCoordinateAddress(to))
+    && (tripType !== "TOURIST_TOUR" || Number(tourHours) >= 1 && Number(tourHours) <= 48 && waypoints.every((item) => item.address.trim() && item.point)));
   const quote = preview?.selection === selection ? preview.value : null;
   useEffect(() => {
     if (!open) return;
@@ -70,19 +80,22 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
     return () => controller.abort();
   }, [open, location, t, guest]);
   useEffect(() => {
-    if (!open || !from.trim() || !to.trim() || !vehicleId) return;
+    if (!open || !ready) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         if (!navigator.onLine) throw new Error(t("auto.offline"));
         const response = await fetch("/api/driver/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]), body: JSON.stringify({ action: "preview", selection: JSON.parse(selection) }) });
-        if (!response.ok) throw new Error(t("auto.error"));
+        if (!response.ok) {
+          const failure = z.object({ error: z.string() }).safeParse(await response.json());
+          throw new Error(t(bookingErrorKey(failure.success ? failure.data.error : undefined, "auto.error")));
+        }
         const value = previewSchema.parse(await response.json());
         if (!controller.signal.aborted) { setPreview({ selection, value }); setError(""); }
-      } catch { if (!controller.signal.aborted) setError(t(navigator.onLine ? "auto.error" : "auto.offline")); }
+      } catch (failure) { if (!controller.signal.aborted) setError(navigator.onLine && failure instanceof Error ? failure.message : t("auto.offline")); }
     }, 500);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, from, to, vehicleId, selection, revision, t]);
+  }, [open, ready, selection, revision, t]);
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || disabled || !quote) return;
@@ -99,7 +112,7 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
         const failure = z.object({ error: z.string() }).safeParse(await response.json());
         throw new Error(t(bookingErrorKey(failure.success ? failure.data.error : undefined, "auto.error")));
       }
-      setOpen(false); setFrom(""); setTo(""); setFromPoint(undefined); setToPoint(undefined); setGpsMessage(""); setPreview(null); setDepartureEdited(false); initialized.current = false; manualDeparture.current = false; onStarted();
+      setOpen(false); setFrom(""); setTo(""); setFromPoint(undefined); setToPoint(undefined); setTripType(""); setWaypoints([]); setGpsMessage(""); setPreview(null); setDepartureEdited(false); initialized.current = false; manualDeparture.current = false; onStarted();
     } catch (failure) { setError(failure instanceof Error ? failure.message : t("auto.error")); } finally { setPending(false); }
   }
   const input = "mt-1 w-full rounded-xl border p-3";
@@ -107,13 +120,35 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
     <button type="button" disabled={disabled || pending} onClick={() => setOpen(!open)} className="min-h-12 w-full rounded-xl bg-[var(--color-primary)] p-3 text-lg font-bold text-white disabled:opacity-50">{t(guest ? "guest.prepare" : "auto.new")}</button>
     {open && <form onSubmit={start} className="mt-4 space-y-4"><fieldset disabled={pending || disabled} className="space-y-4">
       <p className="text-sm">{t(guest ? "guest.driverHelp" : "auto.review")}</p>
+      {!guest && <p className="text-sm">{t("driver.walkupGuest")}</p>}
+      <p className="text-sm">{t("driver.traceWarning")}</p>
       <strong>{user?.name}</strong>
+      <label className="block text-sm">{t("booking.tripType")}<select value={tripType} onChange={(event) => setTripType(event.target.value)} required className={input}>
+        <option value="">—</option>
+        <option value="AIRPORT_TRANSFER">{t("fare.airport")}</option><option value="CITY_TRANSFER">{t("fare.city")}</option>
+        <option value="TOURIST_TOUR">{t("fare.tour")}</option><option value="PRIVATE_TRANSFER">{t("booking.privateTransfer")}</option><option value="HOTEL_TRANSFER">{t("booking.hotelTransfer")}</option>
+      </select></label>
+      {tripType === "TOURIST_TOUR" && <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm">{t("fare.circuit")}<select value={tourCircuit} onChange={(event) => setTourCircuit(event.target.value)} className={input}><option value="SMALL">{t("fare.small")}</option><option value="GRAND">{t("fare.grand")}</option><option value="REMOTE">{t("fare.remote")}</option></select></label>
+        <label className="text-sm">{t("fare.bookedHours")}<input type="number" min="1" max="48" step="0.5" required value={tourHours} onChange={(event) => setTourHours(event.target.value)} className={input} /></label>
+      </div>}
+      <p className="text-sm">{t("driver.confirmLocations")}</p>
       {!fromPoint && !departureEdited && <p role="status">{t(gpsPhase === "starting" ? "auto.gps" : "auto.gpsHelp")} <button type="button" onClick={retryGps} className="underline">{t("live.retry")}</button></p>}
       {gpsMessage && <p role="status" className="text-sm text-amber-800">{gpsMessage}</p>}
       <label className="block text-sm">{t("booking.vehicle")}<select value={vehicleId} disabled={Boolean(guest)} onChange={(event) => setVehicleId(event.target.value)} required className={input}><option value="">—</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {vehicle.plate}</option>)}</select></label>
-      {guest ? <p className="break-words text-sm">{t("booking.from")}: {from}</p> : <HotelSearch cambodiaOnly value={from} onChange={(value) => { manualDeparture.current = true; setDepartureEdited(true); setFrom(value); setFromPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setFromPoint} label={t("booking.from")} />}
+      {guest ? <p className="break-words text-sm">{t("booking.from")}: {from}</p> : <HotelSearch cambodiaOnly requirePoint value={from} onChange={(value) => { manualDeparture.current = true; setDepartureEdited(true); setFrom(value); setFromPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setFromPoint} label={t("booking.from")} />}
       {fromPoint && <p className="text-xs text-slate-500">{coordinateAddress(fromPoint)}</p>}
-      <HotelSearch cambodiaOnly value={to} onChange={(value) => { setTo(value); setToPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setToPoint} label={t("booking.to")} />
+      {tripType === "TOURIST_TOUR" && <div className="space-y-3">
+        {waypoints.map((waypoint, index) => <div key={waypoint.id} className="space-y-2">
+          <HotelSearch cambodiaOnly requirePoint value={waypoint.address} label={`${t("driver.waypoint")} ${index + 1}`}
+            onChange={(value) => setWaypoints((current) => current.map((item) => item.id === waypoint.id ? { ...item, address: value, point: parseCoordinateAddress(value) ?? undefined } : item))}
+            onSelectPoint={(point) => setWaypoints((current) => current.map((item) => item.id === waypoint.id ? { ...item, point } : item))} />
+          {waypoint.point && <p className="text-xs text-slate-500">{coordinateAddress(waypoint.point)}</p>}
+          <button type="button" className="underline" onClick={() => setWaypoints((current) => current.filter((item) => item.id !== waypoint.id))}>{t("driver.removeWaypoint")}</button>
+        </div>)}
+        <button type="button" disabled={waypoints.length >= 10} className="rounded-xl border p-3 disabled:opacity-40" onClick={() => setWaypoints((current) => [...current, { id: nextWaypointId.current++, address: "" }])}>{t("driver.addWaypoint")}</button>
+      </div>}
+      <HotelSearch cambodiaOnly requirePoint value={to} onChange={(value) => { setTo(value); setToPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setToPoint} label={t("booking.to")} />
       {toPoint && <p className="text-xs text-slate-500">{coordinateAddress(toPoint)}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {!guest && <><label className="text-sm">{t("auto.passenger")}<input name="passenger" maxLength={200} className={input} /></label>
@@ -121,8 +156,8 @@ export function WalkupTrip({ onStarted, disabled, location, gpsPhase, retryGps, 
         <label className="text-sm">{t("auto.email")}<input name="email" type="email" className={input} /></label></>}
         <label className="text-sm">{t("booking.passengers")}<input name="passengers" type="number" required min="1" max="50" defaultValue="1" className={input} /></label>
       </div>
-      {!quote && from.trim() && to.trim() && vehicleId && !error && <p role="status">{t("driver.routeLoading")}</p>}
-      <button type="button" disabled={!from.trim() || !to.trim() || !vehicleId} className="w-full rounded-xl border p-3 font-semibold" onClick={() => { setPreview(null); setRevision((value) => value + 1); }}>{t("auto.preview")}</button>
+      {!quote && ready && !error && <p role="status">{t("driver.routeLoading")}</p>}
+      <button type="button" disabled={!ready} className="w-full rounded-xl border p-3 font-semibold" onClick={() => { setPreview(null); setRevision((value) => value + 1); }}>{t("auto.preview")}</button>
       {quote && <div className="space-y-3">
         <RouteMap route={quote.route} />
         <p className="font-semibold">{(quote.route.distanceMeters / 1000).toFixed(2)} km · {Math.ceil(quote.route.durationSeconds / 60)} min</p>

@@ -2,6 +2,20 @@ export type Language = 'fr' | 'en' | 'km';
 type Translation = readonly [english: string, khmer: string];
 
 export const translations = {
+  'Type de trajet': ['Trip type', 'ប្រភេទដំណើរ'],
+  'Circuit touristique': ['Tourist circuit', 'រង្វង់ដំណើរកម្សាន្ត'],
+  'Étape': ['Stop', 'កន្លែងឈប់'],
+  'Supprimer l’étape': ['Remove stop', 'លុបកន្លែងឈប់'],
+  'Ajouter une étape (10 maximum)': ['Add stop (maximum 10)', 'បន្ថែមកន្លែងឈប់ (អតិបរមា ១០)'],
+  'Sélectionnez chaque lieu près de Siem Reap ou saisissez ses coordonnées GPS exactes.': ['Select each location near Siem Reap or enter its exact GPS coordinates.', 'ជ្រើសទីតាំងនីមួយៗជិតសៀមរាប ឬបញ្ចូលកូអរដោនេ GPS ពិតប្រាកដ។'],
+  'Aucun lieu trouvé. Vérifiez l’adresse ou utilisez la carte.': ['No location found. Check the address or use the map.', 'រកមិនឃើញទីតាំង។ សូមពិនិត្យអាសយដ្ឋាន ឬប្រើផែនទី។'],
+  'Choisissez le type et confirmez chaque lieu, le véhicule et la durée.': ['Choose the trip type and confirm every location, vehicle and duration.', 'ជ្រើសប្រភេទដំណើរ ហើយបញ្ជាក់ទីតាំង យានយន្ត និងរយៈពេល។'],
+  'Le prix du circuit éloigné n’est pas encore configuré. Contactez SAIWAY.': ['The remote circuit price is not configured yet. Contact SAIWAY.', 'តម្លៃដំណើរតំបន់ឆ្ងាយមិនទាន់បានកំណត់ទេ។ សូមទាក់ទង SAIWAY។'],
+  'Orange : itinéraire prévu · Bleu : points GPS enregistrés': ['Orange: planned route · Blue: recorded GPS points', 'ពណ៌ទឹកក្រូច៖ ផ្លូវគ្រោងទុក · ពណ៌ខៀវ៖ ចំណុច GPS ដែលបានកត់ត្រា'],
+  'Activez le GPS et gardez l’application au premier plan. Le réseau, la précision GPS ou les interruptions peuvent rendre le parcours incomplet.': ['Enable GPS and keep the app in the foreground. Network, GPS accuracy or interruptions can leave the recorded path incomplete.', 'បើក GPS និងទុកកម្មវិធីនៅផ្ទៃមុខ។ បណ្ដាញ ភាពត្រឹមត្រូវ GPS ឬការរំខានអាចធ្វើឱ្យផ្លូវដែលបានកត់ត្រាមិនពេញលេញ។'],
+  'Ce parcours dépasse la limite d’affichage ; seuls les premiers points sont affichés.': ['This path exceeds the display limit; only the first points are shown.', 'ផ្លូវនេះលើសដែនកំណត់បង្ហាញ ដូច្នេះបង្ហាញតែចំណុចដំបូង។'],
+  'Aucun point GPS suffisamment précis enregistré pour cette course.': ['No sufficiently accurate trip GPS points recorded yet.', 'មិនទាន់មានចំណុច GPS ត្រឹមត្រូវគ្រប់គ្រាន់សម្រាប់ដំណើរនេះទេ។'],
+  'Pour un passager sans compte, laissez l’email client vide.': ['For a passenger without an account, leave the customer email blank.', 'សម្រាប់អ្នកដំណើរគ្មានគណនី សូមទុកអ៊ីមែលអតិថិជនឱ្យទទេ។'],
   'Langue': ['Language', 'ភាសា'],
   'Le service de notifications est indisponible. Réessayez.': ['The notification service is unavailable. Retry.', 'សេវាជូនដំណឹងមិនអាចប្រើបាន។ សូមព្យាយាមម្ដងទៀត។'],
   'L’inscription aux notifications est invalide. Réactivez les notifications.': ['Notification registration is invalid. Enable notifications again.', 'ការចុះឈ្មោះជូនដំណឹងមិនត្រឹមត្រូវ។ សូមបើកម្ដងទៀត។'],

@@ -73,6 +73,21 @@ test('map picks are emitted only for editable maps and failures are surfaced', (
   assert.deepEqual(runtime.messages.at(-1), { type: 'error', reason: 'tiles' });
 });
 
+test('recorded trip segments are drawn separately without bridging missing GPS fixes', () => {
+  const runtime = mapRuntime();
+  vm.runInContext(mapUpdateScript({ ...data, history: undefined, trace: [
+    [{ latitude: 13.36, longitude: 103.85 }, { latitude: 13.37, longitude: 103.86 }],
+    [{ latitude: 13.39, longitude: 103.88 }],
+    [{ latitude: 13.4, longitude: 103.9 }, { latitude: 13.41, longitude: 103.91 }],
+  ] }), runtime.context);
+  assert.deepEqual(JSON.parse(JSON.stringify(runtime.lines)), [
+    [[13.36, 103.85], [13.4, 103.9]],
+    [[13.36, 103.85], [13.37, 103.86]],
+    [[13.4, 103.9], [13.41, 103.91]],
+  ]);
+  assert.equal(runtime.markers.length, 5, 'a lone recorded fix remains visible');
+});
+
 test('bridge rejects malformed coordinates and script serialization prevents HTML injection', () => {
   assert.throws(() => parseMapMessage('not json'));
   assert.throws(() => parseMapMessage('{"type":"pick","latitude":91,"longitude":0}'));

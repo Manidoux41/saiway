@@ -4,14 +4,14 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
-export function routeFixture(path, dependencies) {
+export function routeFixture(path, dependencies, globals = {}) {
   const filename = new URL(`../${path}`, import.meta.url);
   const compiled = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
   vm.runInNewContext(compiled, {
-    exports, Request, Response, URL, console,
+    exports, Request, Response, URL, console, ...globals,
     require: name => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
   }, { filename: filename.pathname });
   return exports;

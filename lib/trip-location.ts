@@ -54,9 +54,28 @@ export async function readTripLocation(request: Request, bookingId: string) {
     const scope = account.role === "ADMIN" ? {} : account.role === "CUSTOMER" ? { customerId: account.id } : { driver: { userId: account.id } };
     const booking = await prisma.booking.findFirst({
       where: { ...scope, id: bookingId },
-      select: { id: true, reference: true, status: true, driverId: true, fromAddress: true, toAddress: true, pickupAt: true, driver: { select: { user: { select: { name: true } } } }, vehicle: { select: { id: true, name: true, plate: true, iconCategory: true } } },
+      select: { id: true, reference: true, status: true, driverId: true, startedAt: true, completedAt: true, fromAddress: true, toAddress: true, pickupAt: true, driver: { select: { user: { select: { name: true } } } }, vehicle: { select: { id: true, name: true, plate: true, iconCategory: true } } },
     });
     if (!booking) return json({ error: "Booking not found" }, 404);
+    if (new URL(request.url).searchParams.get("trace") === "trip") {
+      if (account.role !== "DRIVER") return json({ error: "Driver access required" }, 403);
+      const points = booking.driverId && booking.startedAt
+        ? await prisma.driverLocation.findMany({
+            where: { bookingId, driverId: booking.driverId, recordedAt: { gte: booking.startedAt, ...(booking.completedAt ? { lte: booking.completedAt } : {}) } },
+            orderBy: [{ recordedAt: "asc" }, { id: "asc" }], take: 20001,
+            select: { latitude: true, longitude: true, accuracy: true, recordedAt: true },
+          })
+        : [];
+      const segments: { latitude: number; longitude: number }[][] = [];
+      let previous: Date | null = null;
+      for (const point of points.slice(0, 20000)) {
+        if (point.accuracy === null || Number(point.accuracy) > 50) { previous = null; continue; }
+        if (!previous || point.recordedAt.getTime() - previous.getTime() > 60000) segments.push([]);
+        segments[segments.length - 1].push({ latitude: Number(point.latitude), longitude: Number(point.longitude) });
+        previous = point.recordedAt;
+      }
+      return json({ segments, truncated: points.length > 20000 });
+    }
     const points = booking.driverId && customerLocationStatuses.includes(booking.status)
       ? await prisma.driverLocation.findMany({ where: { bookingId, driverId: booking.driverId }, orderBy: { recordedAt: "desc" }, take: 120 })
       : [];

@@ -31,7 +31,7 @@ const destinations = [
   { name: "Royal Residence Park", detail: "Sivutha Boulevard, Siem Reap", kind: "Address" },
 ];
 
-export function HotelSearch({ value, onChange, label, placeholder, onSelectPoint, cambodiaOnly = false }: { value: string; onChange: (value: string) => void; label?: string; placeholder?: string; onSelectPoint?: (point: { latitude: number; longitude: number }) => void; cambodiaOnly?: boolean }) {
+export function HotelSearch({ value, onChange, label, placeholder, onSelectPoint, cambodiaOnly = false, requirePoint = false }: { value: string; onChange: (value: string) => void; label?: string; placeholder?: string; onSelectPoint?: (point: { latitude: number; longitude: number }) => void; cambodiaOnly?: boolean; requirePoint?: boolean }) {
   const { t } = useLanguage();
   const { user } = useAuth();
   const id = useId();
@@ -66,10 +66,10 @@ export function HotelSearch({ value, onChange, label, placeholder, onSelectPoint
     const previous = history?.userId === user?.id ? history?.places.map((name) => ({ name, detail: "", kind: t("places.previous") })) ?? [] : [];
     const online = remote?.query === value.trim() ? remote.places : [];
     const matches = (place: { name: string; detail: string }) => !query || `${place.name} ${place.detail}`.toLowerCase().includes(query);
-    const all = [...previous.filter(matches), ...online, ...destinations.filter(matches)];
+    const all = requirePoint ? online : [...previous.filter(matches), ...online, ...destinations.filter(matches)];
     const seen = new Set<string>();
     return all.filter((place) => { const key = `${place.name}, ${place.detail}`.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }).slice(0, 8);
-  }, [value, remote, history, user?.id, t]);
+  }, [value, remote, history, user?.id, t, requirePoint]);
 
   function select(index: number) {
     const place = suggestions[index];

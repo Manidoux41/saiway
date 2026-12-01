@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { activeFarePolicy } from "@/lib/fare-store";
 import { roadRoute } from "@/lib/fare-routing";
 import { locationPointSchema, routeDetailsSchema } from "@/lib/route-details";
-import { distanceBetween, fareDetailsSchema, fareSupplements, priceFare, routeZone, type FareDetails } from "@/lib/fare-policy";
+import { circuitSchema, distanceBetween, extraTourHours, fareDetailsSchema, fareSupplements, priceFare, routeZone, type FareDetails } from "@/lib/fare-policy";
 import { parseCoordinateAddress } from "@/lib/booking-location";
 
 export const autonomousSelection = z.object({
@@ -12,7 +12,23 @@ export const autonomousSelection = z.object({
   toAddress: z.string().trim().min(1).max(500).refine((value) => !/^GPS:/i.test(value) || parseCoordinateAddress(value) !== null, "Invalid GPS coordinates"),
   fromPoint: locationPointSchema.optional(), toPoint: locationPointSchema.optional(),
   vehicleId: z.string().min(1).max(200),
-}).strict();
+  tripType: z.enum(["AIRPORT_TRANSFER", "CITY_TRANSFER", "TOURIST_TOUR", "PRIVATE_TRANSFER", "HOTEL_TRANSFER"]).optional(),
+  tourCircuit: circuitSchema.optional(), tourHours: z.number().min(1).max(48).optional(),
+  waypoints: z.array(z.object({ address: z.string().trim().min(1).max(500), point: locationPointSchema }).strict()).max(10).optional(),
+}).strict().superRefine((value, ctx) => {
+  if (!value.tripType) {
+    if (value.tourCircuit || value.tourHours !== undefined || value.waypoints?.length) ctx.addIssue({ code: "custom", message: "Trip type required" });
+    return;
+  }
+  if (!value.fromPoint && !parseCoordinateAddress(value.fromAddress) || !value.toPoint && !parseCoordinateAddress(value.toAddress)) {
+    ctx.addIssue({ code: "custom", message: "Confirm the departure and destination locations" });
+  }
+  if (value.tripType === "TOURIST_TOUR") {
+    if (!value.tourCircuit || value.tourHours === undefined) ctx.addIssue({ code: "custom", message: "Tour circuit and duration are required" });
+  } else if (value.tourCircuit || value.tourHours !== undefined || value.waypoints?.length) {
+    ctx.addIssue({ code: "custom", message: "Tour options require a tourist trip" });
+  }
+});
 const payloadSchema = z.object({
   accountId: z.string(), requestId: z.uuid(), expiresAt: z.number(),
   selection: autonomousSelection, route: routeDetailsSchema, fareDetails: fareDetailsSchema,
@@ -47,12 +63,17 @@ export function airportEndpoint(address: string, point = parseCoordinateAddress(
 export async function previewTrip(selection: z.infer<typeof autonomousSelection>, accountId: string) {
   const vehicle = await prisma.vehicle.findUnique({ where: { id: selection.vehicleId } });
   if (!vehicle?.active) throw new TripInputError("Select an active vehicle");
-  const [{ policy, tariffId }, route] = await Promise.all([activeFarePolicy(), roadRoute(selection.fromAddress, selection.toAddress, selection.fromPoint, selection.toPoint, true)]);
+  const [{ policy, tariffId }, route] = await Promise.all([activeFarePolicy(), roadRoute(selection.fromAddress, selection.toAddress, selection.fromPoint, selection.toPoint, true, selection.waypoints)]);
   const zone = routeZone(policy, [[route.from.longitude, route.from.latitude], ...route.coordinates, [route.to.longitude, route.to.latitude]]);
-  const mode = airportEndpoint(selection.fromAddress, route.from) || airportEndpoint(selection.toAddress, route.to) ? "AIRPORT" : zone ? "CITY" : "OUTSIDE";
+  const isAirport = airportEndpoint(selection.fromAddress, route.from) || airportEndpoint(selection.toAddress, route.to);
+  const mode = selection.tripType === "TOURIST_TOUR" ? "TOUR"
+    : selection.tripType === "AIRPORT_TRANSFER" || selection.tripType !== "CITY_TRANSFER" && isAirport ? "AIRPORT"
+      : zone ? "CITY" : "OUTSIDE";
+  if (mode === "TOUR" && selection.tourCircuit === "REMOTE" && policy.remoteCircuitCents === null) throw new TripInputError("Remote circuit price must be configured by an administrator");
+  const bookedHours = selection.tourHours ?? policy.tourIncludedHours;
   const snapshot: FareDetails = {
-    mode, policy, tariffId, distanceMeters: route.distanceMeters, distanceSource: mode === "AIRPORT" ? "PACKAGE" : "ROUTE",
-    circuit: null, bookedHours: policy.tourIncludedHours, extraHours: 0, startedAt: null, finalized: false,
+    mode, policy, tariffId, distanceMeters: route.distanceMeters, distanceSource: mode === "AIRPORT" || mode === "TOUR" ? "PACKAGE" : "ROUTE",
+    circuit: mode === "TOUR" ? selection.tourCircuit! : null, bookedHours, extraHours: mode === "TOUR" ? extraTourHours(bookedHours, 0, policy.tourIncludedHours) : 0, startedAt: null, finalized: false,
     zoneId: zone?.id ?? null, zoneName: zone?.name ?? null,
     supplements: mode === "CITY" ? fareSupplements(policy, vehicle.iconCategory, new Date()) : [],
   };

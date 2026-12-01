@@ -20,6 +20,7 @@ export function parseCoordinateAddress(value: string): Point | null {
 export const routeSchema = z.object({
   from: pointSchema, to: pointSchema, distanceMeters: z.number(), durationSeconds: z.number(),
   coordinates: z.array(z.tuple([z.number(), z.number()])),
+  waypoints: z.array(z.object({ address: z.string(), point: pointSchema })).optional(),
 });
 export const fareSchema = z.object({
   mode: z.string(), distanceMeters: z.number().nullable(), distanceSource: z.string(),
@@ -67,6 +68,7 @@ export const trackingSchema = z.object({
   tracking: z.boolean(), location: locationSchema.nullable(),
   history: z.array(pointSchema),
 });
+export const tripTraceSchema = z.object({ segments: z.array(z.array(pointSchema)), truncated: z.boolean() });
 export const locationAccessSchema = z.object({
   enabled: z.boolean(), returningToHub: z.boolean(),
   booking: z.object({ id: z.string(), status: z.string() }).nullable(),
