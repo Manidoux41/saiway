@@ -92,7 +92,7 @@ origine HTTPS et les réglages PayWay existants restent ceux du serveur.
   paiement en ligne ou chauffeur, annulation autorisée, historique, suivi et reçu.
 - Invité sans compte : commande à la position GPS, suivi, annulation et nouvelle
   demande après clôture, avec session indépendante conservée sur l'appareil.
-- Chauffeur : planning et recherche, disponibilité et véhicule, acceptation /
+- Chauffeur : carte visible en haut de l'accueil, disponibilité et véhicule, planning et recherche, acceptation /
   départ / arrivée / démarrage / clôture, navigation et contacts passager,
   course immédiate avec devis signé et prix convenu hors zone, compteur invité,
   confirmation explicite du repli routier si le GPS est incomplet, correction

@@ -23,12 +23,12 @@ export default function Trips() {
   return <Page title={t('Bonjour {p0}.', { p0: user?.name.split(' ')[0] ?? '' })}
     subtitle={driver ? t("Votre activité chauffeur · heure du Cambodge") : t("Vos déplacements, simplement.")}
     refreshing={resource.loading} onRefresh={resource.refresh}>
+    {driver && <DriverDuty />}
     <Card hero><Text style={[styles.heading, { color: '#FFFFFF' }]}>{driver ? t("En route avec SAIWAY") : t("Prêt pour votre prochain départ ?")}</Text>
       <View style={styles.row}><Text style={[styles.text, { color: '#FFFFFF' }]}>{active.length} {' '}{t("trajet(s) à venir")}</Text>
         {driver && <Text style={[styles.text, { color: '#DFB56B' }]}>{money(revenue)} {' '}{t("encaissés")}</Text>}</View>
       <Button title={driver ? t("Créer une course immédiate") : t("Réserver un trajet")}
         onPress={() => router.push(driver ? '/(main)/walkup' : '/(main)/book')} /></Card>
-    {driver && <DriverDuty />}
     <Choices value={filter} onChange={setFilter} options={[
       { value: 'upcoming', label: t("À venir") }, ...(driver ? [{ value: 'today', label: t("Aujourd’hui") }] : [{ value: 'payment', label: t("À régler") }]),
       { value: 'history', label: t("Historique") }, { value: 'all', label: t("Tous") },

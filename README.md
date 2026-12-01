@@ -41,7 +41,7 @@ autorisations ou des migrations dans l’environnement déployé.
 | 👤 **Compte client** | Inscription et connexion, profil, réservations personnelles, prochaines courses, historique, annulation selon les règles applicables, choix du paiement et suivi du chauffeur affecté. |
 | 🏨 **Professionnels** | Présentation et inscription des hôtels, guesthouses et agences ; validation/refus/suspension depuis l’administration. Réservation au nom de l’établissement pour ses clients, nom du voyageur obligatoire, téléphone facultatif et contact de l’établissement accessible au chauffeur. Tarifs habituels, paiement course par course, sans commission ni facturation mensuelle. |
 | 🟢 **Disponibilité & attribution** | Interrupteur disponible/indisponible, véhicule actif sélectionné, statut en service ; attribution automatique d’une nouvelle réservation au chauffeur éligible le plus proche avec GPS fiable, puis ancienneté de disponibilité ; contrôle des places et conflits d’horaires. Attribution manuelle si aucun candidat ne convient. |
-| 🚘 **Espace chauffeur** | Planning, recherche/filtres, acceptation et progression de la course, trajet vers le client, arrivée, départ, fin de course, observations et encaissement. Mode démonstration distinct des données réelles. |
+| 🚘 **Espace chauffeur** | Carte GPS visible en haut de l'accueil, puis disponibilité, planning, recherche/filtres, acceptation et progression de la course, trajet vers le client, arrivée, départ, fin de course, observations et encaissement. Mode démonstration distinct des données réelles. |
 | 🧳 **Courses autonomes** | Départ d’une course sans réservation préalable, passager de passage, type de trajet/circuit, itinéraire et points GPS, estimation puis tarif final ; confirmation explicite si le GPS ne suffit pas pour calculer la distance. |
 | 🗺️ **Flotte & GPS** | Carte Leaflet, positions et véhicules, statuts opérationnels, hubs, itinéraires et estimation d’arrivée, plein écran ; un seul flux GPS chauffeur alimente la supervision et le suivi client autorisé. |
 | 📍 **Reprise du suivi** | Nouvelle acquisition GPS au retour au premier plan, à la restauration de page et au retour du réseau ; nouvelles tentatives après échec ; horodatage réel conservé ; positions périmées explicitement signalées. |
@@ -1233,6 +1233,15 @@ prices, timestamps and origin. Filter by driver, vehicle, date/range, status,
 city/zone and origin. Select a trip for its saved route/GPS, fare breakdown,
 events/observations and justified correction. Existing payment/financial
 sections show driver receipts. There is no new WebSocket infrastructure.
+
+For an administrator-created tourist trip, confirm the departure, destination and
+up to ten ordered stops using location search or GPS coordinates. Saving calculates
+and stores the road route; if routing fails the booking is not saved. An assigned
+driver can see the saved route and stops on Web and Mobile. Navigation links to
+individual stops are separate; the direct navigation link does not include them.
+Tour routes cannot be changed while a driver is en route or during the trip.
+The airport direction selector is shown only for airport transfers. The database
+still retains a legacy direction value for other trip types.
 
 Fare integration tests use the deterministic provider in
 `tests/fixtures/fare-provider.mjs` (5 km / 10 minutes for each requested route).

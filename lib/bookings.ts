@@ -32,7 +32,11 @@ const details = z.object({
   specialNeeds: z.string().trim().max(2000).optional(),
 });
 const guestName = z.string().trim().min(1).max(200).optional();
-const adminCreate = details.extend({ customerId: text, passengerName: guestName, driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000) });
+const adminRoutePlan = z.object({
+  fromPoint: locationPointSchema, toPoint: locationPointSchema,
+  waypoints: z.array(z.object({ address, point: locationPointSchema }).strict()).max(10),
+}).strict();
+const adminCreate = details.extend({ customerId: text, passengerName: guestName, driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000), routePlan: adminRoutePlan.optional() });
 const customerCreate = details.extend({
   passengerName: guestName,
   paymentMethod: z.enum(["ONLINE", "DRIVER"]).optional(),
@@ -42,7 +46,7 @@ const customerCreate = details.extend({
   fromPoint: locationPointSchema.optional(),
   toPoint: locationPointSchema.optional(),
 });
-const adminEdit = details.partial().extend({ id: text, pickupAt: z.iso.datetime({ offset: true }).optional(), driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000).optional() });
+const adminEdit = details.partial().extend({ id: text, pickupAt: z.iso.datetime({ offset: true }).optional(), driverId: nullableId, vehicleId: nullableId, priceCents: z.number().int().nonnegative().max(100000000).optional(), routePlan: adminRoutePlan.optional() });
 const adminConfirm = z.object({ id: text, status: z.literal("CONFIRMED") }).strict();
 const priceCorrection = z.object({ id: text, finalPriceCents: z.number().int().nonnegative().max(10000000), priceReason: z.string().trim().min(3).max(2000) }).strict();
 const driverPriceCorrection = z.object({ id: text, finalPriceCents: z.number().int().nonnegative().max(10000000), expectedPriceCents: z.number().int().nonnegative() }).strict();
@@ -53,6 +57,7 @@ const passengerFields = z.object({ customerEmail: z.email().optional(), passenge
 const walkupCreate = details.omit({ pickupAt: true }).extend({ customerEmail: z.email().optional(), passengerName: z.string().trim().max(200).optional(), contactPhone: z.string().trim().max(50).optional(), vehicleId: text }).strict();
 const quotedStart = passengerFields.extend({ quoteToken: z.string().max(3000000), guestBookingId: z.string().min(1).max(200).optional(), agreedPriceCents: z.number().int().nonnegative().max(10000000).optional(), priceReason: z.string().trim().min(3).max(2000).optional() }).strict();
 const terminal: BookingStatus[] = ["CANCELLED", "TRIP_COMPLETED", "NO_SHOW", "REFUNDED"];
+const ongoingRouteStatuses: BookingStatus[] = ["DRIVER_EN_ROUTE", "DRIVER_ARRIVED", "TRIP_STARTED"];
 const driverTransitions: Partial<Record<BookingStatus, BookingStatus>> = {
   DRIVER_ASSIGNED: "DRIVER_ACCEPTED", DRIVER_ACCEPTED: "DRIVER_EN_ROUTE",
   DRIVER_EN_ROUTE: "DRIVER_ARRIVED", DRIVER_ARRIVED: "TRIP_STARTED", TRIP_STARTED: "TRIP_COMPLETED",
@@ -144,6 +149,15 @@ export async function bookingQuote(request: Request) {
 
 class BookingError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
+}
+
+async function adminTourRoute(fromAddress: string, toAddress: string, plan: z.infer<typeof adminRoutePlan>) {
+  try {
+    return await roadRoute(fromAddress, toAddress, plan.fromPoint, plan.toPoint, true, plan.waypoints);
+  } catch (error) {
+    console.error("Admin tourist route calculation failed", { kind: error instanceof Error ? error.name : "UNKNOWN" });
+    throw new BookingError("Tour route unavailable; check the locations and retry", 503);
+  }
 }
 
 async function assignment(tx: Prisma.TransactionClient, driverId: string | null | undefined, vehicleId: string | null | undefined, passengers: number) {
@@ -285,6 +299,8 @@ export async function bookingRequest(request: Request, role: SessionRole) {
       const value = parsed.data;
       const customerData = role === "ADMIN" ? null : customerCreate.parse(value);
       const admin = role === "ADMIN" ? adminCreate.parse(body) : null;
+      if (admin?.routePlan && admin.tripType !== "TOURIST_TOUR") throw new BookingError("Tour route requires a tourist trip");
+      const adminRoute = admin?.routePlan ? await adminTourRoute(admin.fromAddress, admin.toAddress, admin.routePlan) : null;
       if (!admin) {
         const professional = await prisma.professionalProfile.findUnique({ where: { userId: account.id }, select: { status: true } });
         if (professional && professional.status !== "APPROVED") throw new BookingError("PRO_APPROVAL_REQUIRED", 403);
@@ -309,7 +325,7 @@ export async function bookingRequest(request: Request, role: SessionRole) {
             contactPhone: customerData.contactPhone || null,
             ...(customerData.fromPoint ? { fromPoint: customerData.fromPoint } : {}),
             ...(customerData.toPoint ? { toPoint: customerData.toPoint } : {}),
-          } : {}), passengerName: passengerName ?? null,
+          } : {}), ...(adminRoute ? { fromPoint: adminRoute.from, toPoint: adminRoute.to, routeDetails: adminRoute } : {}), passengerName: passengerName ?? null,
             professionalCompany: professional?.companyName ?? null, professionalPhone: professional?.contactPhone ?? null,
             customerId, originType: professional ? "PROFESSIONAL" : admin ? "ADMIN" : "CUSTOMER", estimatedPriceCents: quote.priceCents, reference: `SW-${randomUUID().toUpperCase()}`, pickupAt: new Date(value.pickupAt), ...quote, driverId: admin?.driverId, vehicleId: admin?.vehicleId, status, statusHistory: { create: { status, note: "Booking created; payment is tracked separately" } } },
           include: bookingInclude,
@@ -334,6 +350,15 @@ export async function bookingRequest(request: Request, role: SessionRole) {
     }
     let confirmedRoute: number | null = null;
     let confirmedDropoffId: string | null = null;
+    let editedTourRoute: { route: Awaited<ReturnType<typeof adminTourRoute>>; updatedAt: Date } | null = null;
+    const proposedEdit = role === "ADMIN" && request.method === "PATCH" ? adminEdit.strict().safeParse(body) : null;
+    if (proposedEdit?.success && proposedEdit.data.routePlan) {
+      const existing = await prisma.booking.findFirst({ where: { ...scope, id: proposedEdit.data.id } });
+      if (!existing) throw new BookingError("Booking not found", 404);
+      if (existing.adminArchivedAt || terminal.includes(existing.status) || ongoingRouteStatuses.includes(existing.status) || ["DRIVER", "GUEST"].includes(existing.originType)) throw new BookingError("Tour route cannot be changed during or after the trip", 409);
+      if ((proposedEdit.data.tripType ?? existing.tripType) !== "TOURIST_TOUR") throw new BookingError("Tour route requires a tourist trip");
+      editedTourRoute = { updatedAt: existing.updatedAt, route: await adminTourRoute(proposedEdit.data.fromAddress ?? existing.fromAddress, proposedEdit.data.toAddress ?? existing.toAddress, proposedEdit.data.routePlan) };
+    }
     const ending = command.safeParse(body);
     if (role === "DRIVER" && ending.success && ending.data.status === "TRIP_COMPLETED" && ending.data.confirmEstimatedDistance) {
       const own = await prisma.booking.findFirst({ where: { ...scope, id: ending.data.id, status: "TRIP_STARTED", metered: true } });
@@ -385,11 +410,14 @@ export async function bookingRequest(request: Request, role: SessionRole) {
         status = "CONFIRMED";
         update = {};
       } else if (role === "ADMIN" && request.method === "PATCH") {
-        const { id: ignoredId, pickupAt, ...changes } = adminEdit.parse(body);
+        const { id: ignoredId, pickupAt, routePlan, ...changes } = adminEdit.parse(body);
         void ignoredId;
+        if (routePlan && (!editedTourRoute || editedTourRoute.updatedAt.getTime() !== existing.updatedAt.getTime())) throw new BookingError("Booking changed; reload and retry", 409);
         const driverId = changes.driverId === undefined ? existing.driverId : changes.driverId;
         if (changes.priceCents !== undefined && changes.priceCents !== existing.priceCents && existing.payments.some((payment) => ["PAID", "PROCESSING"].includes(payment.status))) throw new BookingError("A paid or processing fare cannot be changed", 409);
         const fareChanged = (["fromAddress", "toAddress", "tripType", "priceCents"] as const).some((key) => changes[key] !== undefined && changes[key] !== existing[key]);
+        const addressesChanged = changes.fromAddress !== undefined && changes.fromAddress !== existing.fromAddress || changes.toAddress !== undefined && changes.toAddress !== existing.toAddress;
+        if (existing.tripType === "TOURIST_TOUR" && (changes.tripType ?? existing.tripType) === "TOURIST_TOUR" && addressesChanged && existing.routeDetails && !routePlan) throw new BookingError("Confirm the updated tour route before saving", 409);
         if (["DRIVER", "GUEST"].includes(existing.originType) && fareChanged) throw new BookingError("Use a justified price correction; the recorded autonomous route is immutable", 409);
         if (fareChanged && isAirportTrip({ tripType: changes.tripType ?? existing.tripType, fromAddress: changes.fromAddress ?? existing.fromAddress, toAddress: changes.toAddress ?? existing.toAddress })) {
           if ((changes.priceCents ?? existing.priceCents) > 3000) throw new BookingError("Airport transfers cannot exceed USD 30");
@@ -403,7 +431,15 @@ export async function bookingRequest(request: Request, role: SessionRole) {
         const { driverId: ignoredDriver, vehicleId: ignoredVehicle, ...fields } = changes;
         void ignoredDriver; void ignoredVehicle;
         update = { ...fields, ...(pickupAt ? { pickupAt: new Date(pickupAt) } : {}), ...(driverId !== existing.driverId ? { driver: driverId ? { connect: { id: driverId } } : { disconnect: true } } : {}), ...(vehicleId !== existing.vehicleId ? { vehicle: vehicleId ? { connect: { id: vehicleId } } : { disconnect: true } } : {}) };
-        if (changes.fromAddress !== undefined && changes.fromAddress !== existing.fromAddress || changes.toAddress !== undefined && changes.toAddress !== existing.toAddress) update.routeDetails = Prisma.DbNull;
+        if (editedTourRoute) {
+          update.routeDetails = editedTourRoute.route;
+          update.fromPoint = editedTourRoute.route.from;
+          update.toPoint = editedTourRoute.route.to;
+        } else if (addressesChanged || changes.tripType !== undefined && changes.tripType !== existing.tripType) {
+          update.routeDetails = Prisma.DbNull;
+          if (changes.fromAddress !== undefined && changes.fromAddress !== existing.fromAddress) update.fromPoint = Prisma.DbNull;
+          if (changes.toAddress !== undefined && changes.toAddress !== existing.toAddress) update.toPoint = Prisma.DbNull;
+        }
         if (existing.fareDetails && fareChanged) {
           if (existing.metered) throw new BookingError("Metered fare cannot be manually edited during a trip", 409);
           update.fareDetails = Prisma.DbNull;

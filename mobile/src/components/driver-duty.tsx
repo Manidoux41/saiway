@@ -27,6 +27,7 @@ export function DriverDuty() {
   }
   return <Card>
     <Text style={styles.heading}>{t("Votre service")}</Text>
+    <RouteMap driver={gps.point ?? undefined} hubs={gps.access.data?.hubs} />
     <Notice error={state.error || operation.error || gps.access.error || gps.error} message={operation.message} />
     {state.data && <>
       <Text style={styles.text}>{state.data.driverAvailability.isAvailable ? t("Disponible pour des courses") : t("Indisponible")}</Text>
@@ -44,7 +45,6 @@ export function DriverDuty() {
     <Text style={styles.muted}>{t("Avec votre accord, en service uniquement et tant que l’application reste ouverte. Gardez cet écran actif pendant une course au compteur.")}</Text>
     <Text style={styles.muted}>{gps.lastSent ? t("Dernier envoi : {p0}", { p0: dateTime(gps.lastSent) }) : t("Aucune position envoyée.")}</Text>
     {gps.access.data?.returningToHub && <Text style={styles.text}>{t("Retour au dépôt en cours.")}</Text>}
-    {gps.point && <RouteMap driver={gps.point} hubs={gps.access.data?.hubs} />}
     {gps.access.data?.returningToHub && gps.access.data.hubs.map(hub =>
       <Button key={hub.id} title={t("Rejoindre {p0}", { p0: hub.name })} secondary onPress={() => void operation.run(async () => {
         await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${hub.latitude},${hub.longitude}`);

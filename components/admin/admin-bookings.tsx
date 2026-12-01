@@ -19,6 +19,8 @@ import { sortDate } from "@/lib/list-sort";
 import { enumLabel } from "@/components/i18n/enum-label";
 import { ProfessionalBookingDetails } from "@/components/professionals/professional-booking-details";
 import { guestFarePending } from "@/lib/fare-policy";
+import { HotelSearch } from "@/components/booking/hotel-search";
+import { coordinateAddress, parseCoordinateAddress, type LocationPoint } from "@/lib/booking-location";
 
 const TripMap = dynamic(() => import("@/components/driver/trip-map"), { ssr: false, loading: () => <div className="h-80 animate-pulse bg-slate-100" /> });
 const SavedRouteMap = dynamic(() => import("@/components/maps/saved-route-map").then((module) => module.SavedRouteMap), { ssr: false });
@@ -32,6 +34,13 @@ type View = typeof views[number];
 function BookingForm({ course, management, courses, pending, onSave, onClose }: { course: Course | null; management: ManagementData; courses: Course[]; pending: boolean; onSave: (body: Record<string, unknown>) => void; onClose: () => void }) {
   const { t } = useLanguage();
   const [passengers, setPassengers] = useState(course?.passengers ?? 1);
+  const [tripType, setTripType] = useState(course?.tripType ?? "AIRPORT_TRANSFER");
+  const [from, setFrom] = useState(course?.fromAddress ?? "SAI Airport");
+  const [to, setTo] = useState(course?.toAddress ?? "");
+  const [fromPoint, setFromPoint] = useState<LocationPoint | undefined>(course?.routeDetails?.from ?? parseCoordinateAddress(course?.fromAddress ?? "") ?? undefined);
+  const [toPoint, setToPoint] = useState<LocationPoint | undefined>(course?.routeDetails?.to ?? parseCoordinateAddress(course?.toAddress ?? "") ?? undefined);
+  const [waypoints, setWaypoints] = useState<{ id: number; address: string; point?: LocationPoint }[]>(() => (course?.routeDetails?.waypoints ?? []).map((item, id) => ({ ...item, id })));
+  const nextWaypointId = useRef(waypoints.length);
   const customers = management.users.filter((user) => user.role === "CUSTOMER" && user.status === "ACTIVE");
   const drivers = management.users.filter((user) => user.driver && user.role === "DRIVER" && (user.status === "ACTIVE" && user.driver.isAvailable || user.driver.id === course?.driverId));
   const vehicles = management.vehicles.filter((vehicle) => vehicle.active || vehicle.id === course?.vehicleId);
@@ -39,6 +48,12 @@ function BookingForm({ course, management, courses, pending, onSave, onClose }: 
   const guestPending = guestFarePending(course?.pricingStatus);
   const unpaid = !course?.payments?.some((payment) => payment.status === "PAID");
   const pickupValue = course ? new Date(Date.parse(course.pickupAt) + 7 * 3_600_000).toISOString().slice(0, 16) : "";
+  const touristEditable = tripType === "TOURIST_TOUR" && !guestPending && !locked;
+  const plan = { fromPoint, toPoint, waypoints: waypoints.map(({ address, point }) => ({ address, point })) };
+  const originalPlan = course?.tripType === "TOURIST_TOUR" && course.routeDetails
+    ? { fromPoint: course.routeDetails.from, toPoint: course.routeDetails.to, waypoints: course.routeDetails.waypoints ?? [] } : null;
+  const routeChanged = touristEditable && (!originalPlan || from !== course?.fromAddress || to !== course?.toAddress || JSON.stringify(plan) !== JSON.stringify(originalPlan));
+  const routeReady = Boolean(from.trim() && to.trim() && fromPoint && toPoint && waypoints.every((item) => item.address.trim() && item.point));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,9 +63,10 @@ function BookingForm({ course, management, courses, pending, onSave, onClose }: 
     if (!Number.isFinite(pickup.getTime())) return;
     onSave({
       ...(course ? { id: course.id } : { customerId: value("customerId"), ...(value("passengerName").trim() ? { passengerName: value("passengerName").trim() } : {}) }),
-      fromAddress: value("fromAddress"), toAddress: value("toAddress"), pickupAt: guestPending && course ? course.pickupAt : pickup.toISOString(),
+      fromAddress: from, toAddress: to, pickupAt: guestPending && course ? course.pickupAt : pickup.toISOString(),
       passengers, luggageCount: Number(value("luggageCount")), priceCents: Math.round(Number(value("price")) * 100),
-      direction: guestPending && course ? course.direction : value("direction"), tripType: guestPending && course ? course.tripType : value("tripType"), flightNumber: value("flightNumber"), pickupNotes: value("pickupNotes"), specialNeeds: value("specialNeeds"),
+      direction: (guestPending || locked) && course ? course.direction : tripType === "AIRPORT_TRANSFER" ? value("direction") : course?.direction ?? "AIRPORT_TO_CITY", tripType, flightNumber: value("flightNumber"), pickupNotes: value("pickupNotes"), specialNeeds: value("specialNeeds"),
+      ...(routeChanged && routeReady ? { routePlan: plan } : {}),
       driverId: locked ? course?.driverId : value("driverId") || null,
       vehicleId: locked ? course?.vehicleId : value("vehicleId") || null,
     });
@@ -63,14 +79,28 @@ function BookingForm({ course, management, courses, pending, onSave, onClose }: 
       {!course && <label className={styles.wide}>{t("courses.customer")}<select name="customerId" required defaultValue=""><option value="">{t("courses.select")}</option>{customers.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.email}</option>)}</select></label>}
       {!course && <label>{t("pro.guest")}<input name="passengerName" maxLength={200} /><small>{t("pro.approvalHelp")}</small></label>}
       {guestPending && <p className={styles.wide}>{t("guest.driverHelp")}</p>}
-      <label>{t("courses.from")}<input name="fromAddress" required readOnly={guestPending} maxLength={500} defaultValue={course?.fromAddress ?? "SAI Airport"} /></label>
-      <label>{t("courses.to")}{guestPending ? <><p>{t("guest.destination")}</p><input type="hidden" name="toAddress" value={course?.toAddress ?? ""} /></> : <input name="toAddress" required maxLength={500} defaultValue={course?.toAddress ?? ""} />}</label>
+      <label>{t("booking.tripType")}<select name="tripType" disabled={guestPending || locked} value={tripType} onChange={(event) => { setTripType(event.target.value); if (!course && event.target.value === "TOURIST_TOUR" && from === "SAI Airport") { setFrom(""); setFromPoint(undefined); } }}><option value="AIRPORT_TRANSFER">{t("booking.airportTransfer")}</option><option value="CITY_TRANSFER">{t("fare.city")}</option><option value="TOURIST_TOUR">{t("fare.tour")}</option><option value="PRIVATE_TRANSFER">{t("booking.privateTransfer")}</option><option value="HOTEL_TRANSFER">{t("booking.hotelTransfer")}</option></select></label>
+      {tripType === "AIRPORT_TRANSFER" && <label>{t("booking.route")}<select name="direction" disabled={guestPending || locked} defaultValue={course?.direction ?? "AIRPORT_TO_CITY"}><option value="AIRPORT_TO_CITY">{t("courses.airportToCity")}</option><option value="CITY_TO_AIRPORT">{t("courses.cityToAirport")}</option></select></label>}
+      {touristEditable ? <>
+        <p className={styles.wide}>{t("driver.confirmLocations")}</p>
+        <HotelSearch cambodiaOnly requirePoint value={from} label={t("courses.from")} onChange={(value) => { setFrom(value); setFromPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setFromPoint} />
+        {fromPoint && <p className={styles.wide}>{coordinateAddress(fromPoint)}</p>}
+        {waypoints.map((waypoint, index) => <div key={waypoint.id} className={styles.wide}>
+          <HotelSearch cambodiaOnly requirePoint value={waypoint.address} label={`${t("driver.waypoint")} ${index + 1}`} onChange={(value) => setWaypoints((current) => current.map((item) => item.id === waypoint.id ? { ...item, address: value, point: parseCoordinateAddress(value) ?? undefined } : item))} onSelectPoint={(point) => setWaypoints((current) => current.map((item) => item.id === waypoint.id ? { ...item, point } : item))} />
+          {waypoint.point && <p>{coordinateAddress(waypoint.point)}</p>}
+          <button type="button" className={styles.secondaryButton} onClick={() => setWaypoints((current) => current.filter((item) => item.id !== waypoint.id))}>{t("driver.removeWaypoint")}</button>
+        </div>)}
+        <button type="button" className={`${styles.secondaryButton} ${styles.wide}`} disabled={waypoints.length >= 10} onClick={() => { const id = nextWaypointId.current++; setWaypoints((current) => [...current, { id, address: "" }]); }}>{t("driver.addWaypoint")}</button>
+        <HotelSearch cambodiaOnly requirePoint value={to} label={t("courses.to")} onChange={(value) => { setTo(value); setToPoint(parseCoordinateAddress(value) ?? undefined); }} onSelectPoint={setToPoint} />
+        {toPoint && <p className={styles.wide}>{coordinateAddress(toPoint)}</p>}
+      </> : <>
+        <label>{t("courses.from")}<input required readOnly={guestPending || locked} maxLength={500} value={from} onChange={(event) => { setFrom(event.target.value); setFromPoint(parseCoordinateAddress(event.target.value) ?? undefined); }} /></label>
+        <label>{t("courses.to")}{guestPending ? <p>{t("guest.destination")}</p> : <input required readOnly={locked} maxLength={500} value={to} onChange={(event) => { setTo(event.target.value); setToPoint(parseCoordinateAddress(event.target.value) ?? undefined); }} />}</label>
+      </>}
       <label>{t("courses.pickup")}<input name="pickupAt" type="datetime-local" required readOnly={guestPending} defaultValue={pickupValue} /><small>{t("dispatch.dateHelp")}</small></label>
       {guestPending ? <><input type="hidden" name="price" value="0" /><p>{t("guest.price")}</p></> : <label>{t("dispatch.price")} ({course?.currency ?? "USD"})<input name="price" type="number" required readOnly={!unpaid} min="0" max="1000000" step="0.01" defaultValue={(course?.priceCents ?? 3000) / 100} /></label>}
       <label>{t("booking.passengers")}<input name="passengers" type="number" required min="1" max="50" value={passengers} onChange={(event) => setPassengers(Number(event.target.value))} /></label>
       <label>{t("booking.luggageCount")}<input name="luggageCount" type="number" required min="0" max="50" defaultValue={course?.luggageCount ?? 0} /></label>
-      <label>{t("booking.route")}<select name="direction" disabled={guestPending} defaultValue={course?.direction ?? "AIRPORT_TO_CITY"}><option value="AIRPORT_TO_CITY">{t("courses.airportToCity")}</option><option value="CITY_TO_AIRPORT">{t("courses.cityToAirport")}</option></select></label>
-      <label>{t("booking.tripType")}<select name="tripType" disabled={guestPending} defaultValue={course?.tripType ?? "AIRPORT_TRANSFER"}><option value="AIRPORT_TRANSFER">{t("booking.airportTransfer")}</option><option value="CITY_TRANSFER">{t("fare.city")}</option><option value="TOURIST_TOUR">{t("fare.tour")}</option><option value="PRIVATE_TRANSFER">{t("booking.privateTransfer")}</option><option value="HOTEL_TRANSFER">{t("booking.hotelTransfer")}</option></select></label>
       <h3 className={styles.wide}>{t("dispatch.assignment")}</h3>
       <label>{t("admin.driver")}<select name="driverId" disabled={locked} defaultValue={course?.driverId ?? ""}><option value="">{t("courses.unassigned")}</option>{drivers.map((user) => <option key={user.id} value={user.driver!.id}>{user.name} · {courses.filter((item) => item.driverId === user.driver!.id && !closedDriverStatuses.includes(item.status)).length} {t("dispatch.assignedTrips")}</option>)}</select></label>
       <label>{t("admin.vehicle")}<select name="vehicleId" disabled={locked} defaultValue={course?.vehicleId ?? ""}><option value="">{t("courses.unassigned")}</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id} disabled={!vehicle.active || vehicle.seats < passengers}>{vehicle.name} · {vehicle.plate} · {vehicle.seats} {t("records.seats")}</option>)}</select></label>
@@ -80,7 +110,7 @@ function BookingForm({ course, management, courses, pending, onSave, onClose }: 
       <label>{t("booking.flightNumber")}<input name="flightNumber" maxLength={100} defaultValue={course?.flightNumber ?? ""} /></label>
       <label>{t("booking.specialNeeds")}<input name="specialNeeds" maxLength={2000} defaultValue={course?.specialNeeds ?? ""} /></label>
       <label className={styles.wide}>{t("booking.notes")}<textarea name="pickupNotes" rows={2} maxLength={2000} defaultValue={course?.pickupNotes ?? ""} /></label>
-      <div className={`${styles.formActions} ${styles.wide}`}><button type="submit" className={styles.primaryButton}><Save size={17} />{t(pending ? "admin.saving" : "dispatch.save")}</button><button type="button" className={styles.secondaryButton} onClick={onClose}>{t("booking.back")}</button></div>
+      <div className={`${styles.formActions} ${styles.wide}`}><button type="submit" disabled={routeChanged && !routeReady} className={styles.primaryButton}><Save size={17} />{t(pending ? "admin.saving" : "dispatch.save")}</button><button type="button" className={styles.secondaryButton} onClick={onClose}>{t("booking.back")}</button></div>
     </fieldset></form>
   </section>;
 }

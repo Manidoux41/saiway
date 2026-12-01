@@ -230,6 +230,13 @@ export function DriverDashboard() {
       ...(!demo ? [{ title: t("dashboard.finance"), items: [{ title: t("fuel.title"), target: "driver-fuel-section" }, { title: t("payroll.title"), target: "driver-payroll-section" }] }] : []),
       { title: t("dashboard.documents"), items: [{ title: t("dashboard.driverDocuments"), target: "driver-documents-section" }, { title: t("driver.account"), target: "driver-account-section" }] },
     ]} />}>
+    <section aria-label={t("live.eyebrow")}>
+      <div className={styles.sectionTitle}><h2>{t("live.eyebrow")}</h2></div>
+      <div className={styles.mapFrame}>
+        <DriverFleetMap drivers={demo ? [] : driverMapItems.map((driver) => ({ ...driver, target: null }))} hubs={[]} selectedId={null} height="320px" />
+      </div>
+      {!demo && !driverMapItems.length && <p role="status">{t(sharing.phase === "inactive" ? "live.inactive" : "live.noSignal")}</p>}
+    </section>
     <div className={styles.sourceBar}>
       <div className={styles.segment} role="group" aria-label={t("courses.driverTitle")}>
         <button type="button" aria-pressed={!demo} disabled={pending} onClick={() => switchMode("real")}><BriefcaseBusiness size={16} />{t("driver.real")}<span>{courses.length}</span></button>
@@ -316,8 +323,9 @@ export function DriverDashboard() {
         {selected ? <>
           <ProfessionalBookingDetails course={selected} />
           {!demo && selected.fareDetails?.guestMeter && <GuestMeter key={`${selected.id}-${selected.status}-${selected.priceCents}`} course={selected} disabled={pending || loading} onPending={setPending} onSaved={(booking) => { setCourses((current) => current.map((item) => item.id === booking.id ? booking : item)); setMessage(t("driver.updated")); }} />}
-          <div className={styles.sectionTitle}><h2>{t("driver.map")}</h2><a href={navigationUrl(selected)} target="_blank" rel="noopener noreferrer" className={styles.navigationLink}><Navigation size={16} />{t("driver.navigate")}<ExternalLink size={13} /></a></div>
+          <div className={styles.sectionTitle}><h2>{t("driver.map")}</h2><a href={navigationUrl(selected)} target="_blank" rel="noopener noreferrer" className={styles.navigationLink}><Navigation size={16} />{t(selected.routeDetails?.waypoints?.length ? "driver.directNavigation" : "driver.navigate")}<ExternalLink size={13} /></a></div>
           <div className={styles.mapFrame}>{selected.routeDetails ? <SavedRouteMap route={selected.routeDetails} position={selected.status === "TRIP_STARTED" && selected.id === liveTrip?.id ? currentPoint : null} vehicle={selected.vehicle} trace={currentTrace?.data?.segments} /> : <TripMap key={`${selected.id}-${selected.fromAddress}-${selected.toAddress}-${language}`} course={selected} demo={demo} />}</div>
+          {selected.routeDetails?.waypoints?.length ? <ol className="space-y-1 px-3 pt-3 text-sm">{selected.routeDetails.waypoints.map((waypoint, index) => <li key={`${index}-${waypoint.address}`}>{t("driver.waypoint")} {index + 1}: {waypoint.address} · <a className="underline" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination: `${waypoint.point.latitude},${waypoint.point.longitude}`, travelmode: "driving" })}`}>{t("driver.navigateStop")}</a></li>)}</ol> : null}
           {traceId && <div className="p-3 text-sm" role="status">
             <p>{t("driver.traceLegend")}</p>
             <p>{t("driver.traceWarning")}</p>
