@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { useSession } from '@/providers/session';
 import { useApi, useOperation } from '@/hooks/use-api';
 import { client } from '@/lib/api';
-import { bookingResultSchema, professionalSchema, quoteSchema } from '@/lib/contracts';
+import { bookingResultSchema, parseCoordinateAddress, professionalSchema, quoteSchema } from '@/lib/contracts';
 import { integer, pickupIso } from '@/lib/policy';
 import { AddressField } from '@/components/address-field';
 import { Button, Card, Choices, confirm, Field, Notice, Page, styles } from '@/components/native-ui';
@@ -30,13 +30,17 @@ export default function Book() {
     specialNeeds: '', paymentMethod: 'DRIVER', tourCircuit: 'SMALL', tourHours: '8',
   }));
   const [quote, setQuote] = useState<{ key: string; value: z.infer<typeof quoteSchema> } | null>(null);
-  const routeKey = JSON.stringify([form.fromAddress, form.toAddress, form.direction, form.tripType, form.tourCircuit, form.tourHours]);
+  const fromPoint = parseCoordinateAddress(form.fromAddress);
+  const toPoint = parseCoordinateAddress(form.toAddress);
+  const routeKey = JSON.stringify([form.fromAddress, form.toAddress, fromPoint, toPoint, form.direction, form.tripType, form.tourCircuit, form.tourHours]);
   function field(key: keyof typeof form, value: string) { setForm(current => ({ ...current, [key]: value })); }
   function selection() {
     if (!form.fromAddress.trim() || !form.toAddress.trim()) throw new Error(t("Choisissez un départ et une destination."));
     return {
       fromAddress: form.fromAddress.trim(), toAddress: form.toAddress.trim(), direction: form.direction,
       tripType: form.tripType,
+      ...(fromPoint ? { fromPoint } : {}),
+      ...(toPoint ? { toPoint } : {}),
       ...(form.tripType === 'TOURIST_TOUR' ? { tourCircuit: form.tourCircuit, tourHours: integer(form.tourHours, 1, 48, t("Durée")) } : {}),
     };
   }
@@ -44,7 +48,11 @@ export default function Book() {
   if (user?.role !== 'customer') return <Redirect href="/(main)/trips" />;
   function calculate() {
     void operation.run(async () => {
-      const params = new URLSearchParams(Object.entries(selection()).map(([key, value]) => [key, String(value)]));
+      const selected = selection();
+      const { fromPoint: selectedFromPoint, toPoint: selectedToPoint, ...routeSelection } = selected;
+      const params = new URLSearchParams(Object.entries(routeSelection).map(([key, value]) => [key, String(value)]));
+      if (selectedFromPoint) params.set('fromPoint', JSON.stringify(selectedFromPoint));
+      if (selectedToPoint) params.set('toPoint', JSON.stringify(selectedToPoint));
       const value = await client().request(`/api/bookings/quote?${params}`, quoteSchema);
       setQuote({ key: routeKey, value });
     });

@@ -1,0 +1,3 @@
+ALTER TABLE "Booking"
+ADD COLUMN "fromPoint" JSONB,
+ADD COLUMN "toPoint" JSONB;

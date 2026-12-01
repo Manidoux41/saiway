@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { z } from "zod";
 import Link from "next/link";
@@ -11,6 +11,7 @@ import { PickupLocation } from "@/components/booking/pickup-location";
 import { fareDetailsSchema, type FareDetails } from "@/lib/fare-policy";
 import { FareSummary } from "@/components/booking/fare-summary";
 import { useAuth } from "@/components/auth/auth-provider";
+import { parseCoordinateAddress } from "@/lib/booking-location";
 import { ArrowRight, Check, Compass, CreditCard, Hotel, Plane, Route, ShieldCheck, Users, Wallet } from "lucide-react";
 import { useProfessional } from "@/components/professionals/use-professional";
 import { ProfessionalStatus } from "@/components/professionals/professional-status";
@@ -56,7 +57,9 @@ function BookingForm() {
   const [quoteError, setQuoteError] = useState<"remote" | "general" | null>(null);
   const apiDirection = direction === "airport-to-city" ? "AIRPORT_TO_CITY" : "CITY_TO_AIRPORT";
   const apiTripType = tripType === "airport-transfer" ? "AIRPORT_TRANSFER" : tripType === "hotel-transfer" ? "HOTEL_TRANSFER" : tripType === "city-transfer" ? "CITY_TRANSFER" : tripType === "tourist-tour" ? "TOURIST_TOUR" : "PRIVATE_TRANSFER";
-  const selection = JSON.stringify([apiDirection, apiTripType, fromAddress, toAddress, tourCircuit, tourHours]);
+  const fromPoint = useMemo(() => parseCoordinateAddress(fromAddress), [fromAddress]);
+  const toPoint = useMemo(() => parseCoordinateAddress(toAddress), [toAddress]);
+  const selection = JSON.stringify([apiDirection, apiTripType, fromAddress, toAddress, fromPoint, toPoint, tourCircuit, tourHours]);
   const quote = quoteState?.selection === selection ? quoteState : null;
   const effectivePaymentMethod = apiTripType === "TOURIST_TOUR" ? "DRIVER" : paymentMethod;
   const tripLabel = (tripOptions.find((option) => option.value === tripType) ?? tripOptions[0]).label;
@@ -69,6 +72,8 @@ function BookingForm() {
       try {
         if (!professionalLoaded || professionalError || professional && professional.status !== "APPROVED" || !fromAddress.trim() || !toAddress.trim()) return;
         const query = new URLSearchParams({ direction: apiDirection, tripType: apiTripType, fromAddress, toAddress, tourCircuit, tourHours: String(tourHours) });
+        if (fromPoint) query.set("fromPoint", JSON.stringify(fromPoint));
+        if (toPoint) query.set("toPoint", JSON.stringify(toPoint));
         const response = await fetch(`/api/bookings/quote?${query}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
           if (!controller.signal.aborted) setQuoteError(response.status === 422 ? "remote" : "general");
@@ -82,7 +87,7 @@ function BookingForm() {
     }
     const timer = setTimeout(() => void loadQuote(), 500);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [apiDirection, apiTripType, selection, fromAddress, toAddress, tourCircuit, tourHours, professionalLoaded, professionalError, professional]);
+  }, [apiDirection, apiTripType, selection, fromAddress, toAddress, fromPoint, toPoint, tourCircuit, tourHours, professionalLoaded, professionalError, professional]);
 
   async function continueBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,6 +100,8 @@ function BookingForm() {
     try {
       const response = await fetch("/api/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         fromAddress, toAddress,
+        ...(fromPoint ? { fromPoint } : {}),
+        ...(toPoint ? { toPoint } : {}),
         direction: apiDirection, tripType: apiTripType, paymentMethod: effectivePaymentMethod, tourCircuit, tourHours, contactPhone: passenger.phone.trim(),
         passengerName: professional ? guestName.trim() : passenger.name.trim(),
         pickupAt: new Date(`${pickupDate}T${pickupTime}:00+07:00`).toISOString(), passengers,

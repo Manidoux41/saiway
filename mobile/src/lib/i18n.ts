@@ -49,6 +49,7 @@ const serverErrorSources: Record<string, string> = {
   'Finish the current trip first': 'Terminez d’abord la course actuelle.',
   'Driver or vehicle already reserved for this time': 'Le chauffeur ou le véhicule est déjà réservé à cette heure.',
   'Select an active vehicle': 'Choisissez un véhicule actif.',
+  'Remote circuit price must be configured by an administrator': 'Le prix du circuit éloigné n’est pas encore configuré. Contactez SAIWAY.',
   'Select an active vehicle with enough seats': 'Choisissez un véhicule actif avec assez de places.',
   'Invalid vehicle capacity': 'La capacité du véhicule est invalide.',
   'Driver must be available': 'Le chauffeur doit être disponible.',

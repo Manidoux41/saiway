@@ -6,7 +6,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("contact page publishes only configured driver QR codes and audited admin settings", async () => {
   const dbUrl = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-  assert.ok(["localhost", "127.0.0.1"].includes(dbUrl.hostname), "Use an isolated local database");
+  assert.ok(["localhost", "127.0.0.1"].includes(dbUrl.hostname) && dbUrl.pathname === "/saiway_test", "Use the isolated local saiway_test database");
   assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
   const ctx = await setup();
   const original = await ctx.prisma.systemSetting.findUnique({ where: { key: contactSettingKey } });

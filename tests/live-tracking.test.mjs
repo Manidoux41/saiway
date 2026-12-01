@@ -70,3 +70,46 @@ test('driver shares live GPS only while the trip is under way and only authorise
     assert.equal((await share(point, driver.cookie)).status, 409);
   } finally { await ctx.cleanup(); }
 });
+
+test('only the assigned driver can read the recorded trip trace during and after a walk-up ride', async () => {
+  const ctx = await setup();
+  let bookingId;
+  try {
+    const driver = await createAccount(ctx, 'DRIVER');
+    const other = await createAccount(ctx, 'DRIVER', 'other');
+    const customer = await createAccount(ctx, 'CUSTOMER');
+    const profile = await ctx.prisma.driverProfile.findUniqueOrThrow({ where: { userId: driver.id } });
+    const start = new Date(Date.now() - 300000);
+    const end = new Date(start.getTime() + 180000);
+    const booking = await ctx.prisma.booking.create({ data: {
+      reference: `${ctx.prefix}-trace`, originType: 'DRIVER', driverId: profile.id,
+      fromAddress: 'Start', toAddress: 'End', direction: 'AIRPORT_TO_CITY', tripType: 'CITY_TRANSFER',
+      pickupAt: start, startedAt: start, status: 'TRIP_STARTED', priceCents: 500, passengers: 1,
+    } });
+    bookingId = booking.id;
+    for (const [seconds, latitude, accuracy] of [[-1, 13, 5], [0, 13.1, 5], [10, 13.2, 5], [20, 13.3, 80], [30, 13.4, 5], [100, 13.5, 5], [190, 13.6, 5]]) {
+      await ctx.prisma.driverLocation.create({ data: { bookingId, driverId: profile.id, latitude, longitude: 103, accuracy, recordedAt: new Date(start.getTime() + seconds * 1000) } });
+    }
+    const path = `/api/bookings/${bookingId}/location?trace=trip`;
+    assert.equal((await request(path)).status, 401);
+    assert.equal((await request(path, 'GET', undefined, other.cookie)).status, 404);
+    assert.equal((await request(path, 'GET', undefined, customer.cookie)).status, 404);
+    assert.equal((await request(path, 'GET', undefined, ctx.cookie)).status, 403);
+    const during = await request(path, 'GET', undefined, driver.cookie);
+    assert.equal(during.status, 200);
+    assert.deepEqual(during.data.segments.map((segment) => segment.map((point) => point.latitude)), [[13.1, 13.2], [13.4], [13.5], [13.6]]);
+    await ctx.prisma.booking.update({ where: { id: bookingId }, data: { customerId: customer.id } });
+    assert.equal((await request(path, 'GET', undefined, customer.cookie)).status, 403, 'the full recorded trace is private to the assigned driver');
+    await ctx.prisma.booking.update({ where: { id: bookingId }, data: { status: 'TRIP_COMPLETED', completedAt: end } });
+    const result = await request(path, 'GET', undefined, driver.cookie);
+    assert.equal(result.status, 200);
+    assert.equal(result.data.truncated, false);
+    assert.deepEqual(result.data.segments.map((segment) => segment.map((point) => point.latitude)), [[13.1, 13.2], [13.4], [13.5]]);
+    const live = await request(`/api/bookings/${bookingId}/location`, 'GET', undefined, driver.cookie);
+    assert.equal(live.data.tracking, false);
+    assert.deepEqual(live.data.history, []);
+  } finally {
+    if (bookingId) await ctx.prisma.driverLocation.deleteMany({ where: { bookingId } });
+    await ctx.cleanup();
+  }
+});

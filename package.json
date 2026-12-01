@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "generate:pwa-assets": "node scripts/generate-pwa-assets.mjs",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "NODE_ENV=test node --import ./tests/env-guard.mjs --test --test-concurrency=1 tests/*.test.mjs",
+    "test:server": "NODE_ENV=test node --import ./tests/server-bootstrap.mjs ./node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 4370"
   },
   "dependencies": {
     "@next/env": "16.3.5",

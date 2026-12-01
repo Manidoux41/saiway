@@ -9,7 +9,7 @@ import { useGps } from '@/providers/gps';
 import { useApi, useNow, useOperation } from '@/hooks/use-api';
 import { client } from '@/lib/api';
 import { ApiError } from '@/lib/transport';
-import { bookingResultSchema, bookingsSchema, paymentSchema, trackingSchema, type Booking } from '@/lib/contracts';
+import { bookingResultSchema, bookingsSchema, paymentSchema, trackingSchema, tripTraceSchema, type Booking } from '@/lib/contracts';
 import { canCancel, canPayOnline, cents, nextStatus, paid, paymentLocked, trackingStatuses, trustedCheckout } from '@/lib/policy';
 import { Button, Card, Choices, confirm, Field, Loading, Notice, Page, statusLabels, styles } from '@/components/native-ui';
 import RouteMap from '@/components/route-map';
@@ -28,6 +28,8 @@ export default function Trip() {
   const resource = useApi(user ? driver ? '/api/driver/bookings' : '/api/bookings' : null, bookingsSchema, 10000);
   const booking = resource.data?.bookings.find(item => item.id === id);
   const tracking = useApi(user && booking && trackingStatuses.includes(booking.status) ? `/api/bookings/${encodeURIComponent(id)}/location` : null, trackingSchema, 5000);
+  const trace = useApi(driver && booking?.routeDetails && ['TRIP_STARTED', 'TRIP_COMPLETED'].includes(booking.status)
+    ? `/api/bookings/${encodeURIComponent(id)}/location?trace=trip` : null, tripTraceSchema, booking?.status === 'TRIP_STARTED' ? 10000 : 0);
   const meter = useApi(driver && booking?.status === 'TRIP_STARTED' && booking.fareDetails?.guestMeter ?
     `/api/driver/bookings?meter=${encodeURIComponent(id)}` : null, meterSchema, 10000);
   const operation = useOperation();
@@ -92,7 +94,7 @@ export default function Trip() {
     });
   }
   return <Page title={booking?.reference ?? t("Votre course")} subtitle={t("Heure locale du Cambodge")} refreshing={resource.loading} onRefresh={refresh}>
-    <Notice error={resource.error || tracking.error || meter.error || operation.error} message={operation.message} />
+    <Notice error={resource.error || tracking.error || trace.error || meter.error || operation.error} message={operation.message} />
     {resource.loading && !resource.data && <Loading />}
     {resource.data && !booking && <Card><Text style={styles.text}>{t("Cette course est introuvable ou inaccessible avec ce compte.")}</Text></Card>}
     {booking && <>
@@ -124,7 +126,13 @@ export default function Trip() {
       {(booking.routeDetails || tracking.data?.location) && <Card>
         <Text style={styles.heading}>{t("Suivi du trajet")}</Text>
         <RouteMap from={booking.routeDetails?.from} to={booking.routeDetails?.to} route={booking.routeDetails?.coordinates}
-          driver={tracking.data?.location ?? undefined} history={tracking.data?.history} />
+          waypoints={booking.routeDetails?.waypoints} driver={tracking.data?.location ?? undefined} history={driver ? undefined : tracking.data?.history} trace={trace.data?.segments} />
+        {driver && booking.routeDetails && ['TRIP_STARTED', 'TRIP_COMPLETED'].includes(booking.status) && <>
+          <Text style={styles.muted}>{t("Orange : itinéraire prévu · Bleu : points GPS enregistrés")}</Text>
+          <Text style={styles.muted}>{t("Activez le GPS et gardez l’application au premier plan. Le réseau, la précision GPS ou les interruptions peuvent rendre le parcours incomplet.")}</Text>
+          {trace.data?.truncated && <Text style={styles.error}>{t("Ce parcours dépasse la limite d’affichage ; seuls les premiers points sont affichés.")}</Text>}
+          {trace.data && trace.data.segments.length === 0 && <Text style={styles.muted}>{t("Aucun point GPS suffisamment précis enregistré pour cette course.")}</Text>}
+        </>}
         {tracking.data?.location && <Text style={styles.muted}>
           {t("Position du")}{' '}{dateTime(tracking.data.location.recordedAt)}
           {now - Date.parse(tracking.data.location.recordedAt) > 60000 ? t(" · POSITION ANCIENNE") : ''}

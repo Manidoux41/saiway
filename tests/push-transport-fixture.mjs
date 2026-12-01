@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import webpush from "web-push";
 const database = new URL(process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL);
-if (!["localhost", "127.0.0.1"].includes(database.hostname) || !database.pathname.includes("validation") || !process.env.PUSH_VALIDATION_LOG) {
-  throw new Error("Push transport fixture requires an isolated local validation database and log");
+if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(database.hostname) || database.pathname !== "/saiway_test" || !process.env.PUSH_VALIDATION_LOG) {
+  throw new Error("Push transport fixture requires the isolated local saiway_test database and a log file");
 }
 const attempts = new Map();
 webpush.sendNotification = async (subscription, payload, options) => {
@@ -30,6 +30,32 @@ globalThis.fetch = async (input, options) => {
     const { ids } = JSON.parse(options.body);
     const data = Object.fromEntries(ids.map(id => [id, id.includes("_receiptgone]") ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok" }]));
     return Response.json({ data });
+  }
+  if (url.hostname === "photon.komoot.io" && url.pathname.startsWith("/api/")) {
+    const query = url.searchParams.get("q") || "Validation location";
+    return Response.json({
+      features: [{
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [103.86, 13.37] },
+        properties: { name: query, city: "Siem Reap", country: "Cambodia" }
+      }]
+    });
+  }
+  const routeMatch = url.hostname === "router.project-osrm.org"
+    ? url.pathname.match(/^\/route\/v1\/driving\/([^/]+)$/)
+    : null;
+  if (routeMatch) {
+    const coordinates = routeMatch[1].split(";").map(pair => pair.split(",").map(Number));
+    if (coordinates.length === 2 && coordinates.flat().every(Number.isFinite)) {
+      return Response.json({
+        code: "Ok",
+        routes: [{
+          distance: 5000,
+          duration: 600,
+          geometry: { coordinates }
+        }]
+      });
+    }
   }
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("External network is disabled on the push validation server");
   return originalFetch(input, options);

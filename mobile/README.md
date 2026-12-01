@@ -4,6 +4,30 @@ Application React Native / Expo SDK 58 pour Android et iOS. Un seul binaire, ave
 un espace client ou chauffeur selon le rôle retourné par l'API Next.js existante.
 Il n'y a pas de serveur mobile ni de base de données supplémentaire.
 
+## Périmètre fonctionnel validé
+
+L'application native couvre exclusivement deux espaces : **client** et **chauffeur**.
+L'espace administrateur reste une fonctionnalité de l'application Web Next.js et
+n'est pas prévu dans les versions iOS/Android. Ne pas ajouter de rôle, navigation
+ou écrans d'administration natifs. Les deux applications utilisent le même backend
+Next.js et les mêmes données métier ; les permissions sont toujours contrôlées côté serveur.
+
+La cible de parité et la matrice de suivi sont documentées dans
+`docs/mobile-parity-plan.md`. La parité signifie mêmes parcours, règles, données,
+textes, validations et états métier, avec des composants adaptés aux conventions
+natives iOS/Android.
+
+## Domaine de production
+
+Le domaine actuellement utilisé par l'application mobile reste
+`https://saiway.vercel.app`. Le domaine cible `saiway.asia` a été choisi mais
+son achat est explicitement en attente de confirmation. Ne pas modifier
+`EXPO_PUBLIC_API_URL`, les profils EAS, les callbacks de paiement ni les DNS
+avant acquisition, vérification du domaine et activation HTTPS. Après migration,
+les binaires natifs devront être reconstruits car l'URL publique est intégrée
+dans l'application.
+
+
 ## Démarrage
 
 Depuis la racine du dépôt, démarrer l'API :

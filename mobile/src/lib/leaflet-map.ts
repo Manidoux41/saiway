@@ -3,6 +3,8 @@ import type { Point } from './contracts';
 
 export type RouteMapProps = {
   from?: Point; to?: Point; driver?: Point; history?: Point[]; route?: [number, number][];
+  trace?: Point[][];
+  waypoints?: { address: string; point: Point }[];
   hubs?: (Point & { id: string; name: string })[];
   onPick?: (point: Point) => void;
 };
@@ -56,7 +58,7 @@ window.onerror=function(){send({type:'error',reason:'runtime'});};
 if(window.L){
   var map=L.map('map',{attributionControl:true}).setView([13.36,103.85],13);
   var layer=L.layerGroup().addTo(map);
-  var picking=false,lastBounds='';
+  var picking=false,lastBounds='',traceFitted=false;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
     maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
   }).on('tileerror',function(){send({type:'error',reason:'tiles'});}).addTo(map);
@@ -77,11 +79,17 @@ if(window.L){
     marker(data.from,data.labels.from,'#032EA1');
     marker(data.to,data.labels.to,'#E00025');
     marker(data.driver,data.labels.driver,'#287FC1');
+    (data.waypoints||[]).forEach(function(waypoint,index){marker(waypoint.point,(index+1)+'. '+waypoint.address,'#032EA1');});
     (data.hubs||[]).forEach(function(hub){marker(hub,hub.name,'#DFB56B');});
     var route=(data.route||[]).map(function(point){return [point[1],point[0]];});
     var history=(data.history||[]).map(position);
-    if(route.length>1)L.polyline(route,{color:'#032EA1',weight:4}).addTo(layer);
+    if(route.length>1)L.polyline(route,{color:'#F58220',weight:4}).addTo(layer);
     if(history.length>1)L.polyline(history,{color:'#287FC1',weight:3}).addTo(layer);
+    (data.trace||[]).forEach(function(segment){
+      var points=segment.map(position);
+      if(points.length>1)L.polyline(points,{color:'#032EA1',weight:4}).addTo(layer);
+      else if(points.length===1)L.circleMarker(points[0],{color:'#032EA1',radius:3}).addTo(layer);
+    });
     var points=[data.from,data.to].filter(Boolean).map(position);
     if(!points.length&&data.driver)points.push(position(data.driver));
     if(!points.length)points=(data.hubs||[]).map(position);
@@ -90,6 +98,12 @@ if(window.L){
     if(points.length&&bounds!==lastBounds){
       map.fitBounds(L.latLngBounds(points),{padding:[30,30],maxZoom:16,animate:false});
       lastBounds=bounds;
+      traceFitted=false;
+    }
+    var recorded=(data.trace||[]).flat().map(position);
+    if(recorded.length&&!traceFitted){
+      map.fitBounds(L.latLngBounds(points.concat(recorded)),{padding:[30,30],maxZoom:16,animate:false});
+      traceFitted=true;
     }
   };
   map.on('click',function(event){
